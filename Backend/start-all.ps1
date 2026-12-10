@@ -1,9 +1,10 @@
 # =====================================================================
 #  LearnHub - démarre l'architecture sur un PC Windows
 #
-#  Mode "integration" (par défaut) : 2 Eureka + 2 course-service + 2 marketplace-service
+#  Mode "integration" (par défaut) : 2 Eureka + 2 course + 2 learning-journey + 2 marketplace
 #     eureka-server      : http://localhost:8761  et  http://127.0.0.1:8762
 #     course-service     : 8082 et 8092   (Nawres Soua, MySQL learnhub_course_db)
+#     learning-journey   : 8083 et 8084   (Mohamed Aziz Ben Mami, MySQL learnhub_journey_db)
 #     marketplace-service: 8085 et 8095   (Selim Hechmi, MySQL db_marketplace)
 #     -> le marketplace lit les prix sur course-service via Eureka + OpenFeign
 #     api-gateway        : 8080   (point d'accès unique, Swagger unifié, load balancing, circuit breaker)
@@ -69,6 +70,11 @@ if ($Mode -eq 'integration') {
     Start-Jar 'course-service' 'course-8092' @('--server.port=8092', '--management.health.rabbit.enabled=false')
     Wait-Url 'http://localhost:8082/actuator/health' 'Course 8082'
     Wait-Url 'http://localhost:8092/actuator/health' 'Course 8092'
+    Write-Host 'Démarrage de learning-journey-service (2 instances)...'
+    Start-Jar 'learning-journey-service' 'journey-8083' @()
+    Start-Jar 'learning-journey-service' 'journey-8084' @('--spring.profiles.active=instance2')
+    Wait-Url 'http://localhost:8083/actuator/health' 'Learning-journey 8083'
+    Wait-Url 'http://localhost:8084/actuator/health' 'Learning-journey 8084'
     $profile = 'integration'
 } else {
     $profile = 'local'
