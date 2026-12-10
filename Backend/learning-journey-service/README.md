@@ -1,31 +1,34 @@
 # learning-journey-service
 
-Microservice Learning Journey - Inscriptions, suivi de la progression et complétion des leçons
+Microservice Learning Journey — Gestion des inscriptions (`Enrollment`), suivi de progression (`LessonProgress`), back-office web et intégration Eureka / Actuator / Swagger.
 
-## 📌 Informations techniques
-- **Port d'écoute :** `8083`
-- **Base de données dédiée :** `learnhub_journey_db` (H2 en mémoire par défaut, compatible MySQL)
-- **Framework :** Spring Boot 3.4.3 / Java 17+
-- **Documentation OpenAPI / Swagger UI :** [http://localhost:8083/swagger-ui.html](http://localhost:8083/swagger-ui.html)
-- **Spécification OpenAPI JSON :** [http://localhost:8083/v3/api-docs](http://localhost:8083/v3/api-docs)
+- **Responsable :** Mohamed Aziz BEN MAMI (`4SSA13 - Groupe G5 - ESPRIT`)
+- **Nom Eureka :** `learning-journey-service`
+- **Ports :** `8083` (instance par défaut) / `8084` (profil `instance2`)
+- **Base de données MySQL :** `learnhub_journey_db`
+- **Back-office :** `http://localhost:8083/` (ou via Gateway)
+- **Swagger UI :** `http://localhost:8083/swagger-ui.html` (agrégé sur `http://localhost:8080/swagger-ui.html`)
+- **Actuator :** `http://localhost:8083/actuator/health`
 
-## 🧩 Entités métier du Bounded Context
-- **`Enrollment`** : Gestion autonome des données du domaine
-- **`LearningProgress`** : Gestion autonome des données du domaine
-- **`LessonCompletion`** : Gestion autonome des données du domaine
-- **`LearningGoal`** : Gestion autonome des données du domaine
+## Lancement
 
-## 🚀 Lancement rapide
-```bash
-# Compilation et exécution
-mvn clean spring-boot:run
+```powershell
+# Instance 1 (port 8083)
+mvn spring-boot:run
+
+# Instance 2 (port 8084)
+mvn spring-boot:run "-Dspring-boot.run.profiles=instance2"
 ```
 
-## 📡 Endpoints exposés
-| Méthode | URI | Code statut | Description |
-|---|---|---|---|
-| `POST` | `/api/enrollments` | `201` | Créer une nouvelle inscription à un cours |
-| `GET` | `/api/students/{id}/enrollments` | `200` | Consulter toutes les inscriptions d un étudiant |
-| `GET` | `/api/enrollments/{id}/progress` | `200` | Consulter la progression détaillée d une inscription |
-| `PUT` | `/api/lessons/{id}/completion` | `200` | Marquer une ressource/leçon comme terminée |
-| `POST` | `/api/learning-goals` | `201` | Définir un nouvel objectif d apprentissage |
+## Endpoints principaux (`/api/enrollments`)
+| Méthode | URI | Description |
+|---|---|---|
+| `POST` | `/api/enrollments` | Créer une inscription |
+| `GET` | `/api/enrollments` | Lister les inscriptions (filtre optionnel `?status=`) |
+| `GET` | `/api/enrollments/{id}` | Consulter une inscription |
+| `PUT` | `/api/enrollments/{id}` | Mettre à jour une inscription |
+| `DELETE` | `/api/enrollments/{id}` | Supprimer une inscription |
+| `GET` | `/api/enrollments/me` | Inscriptions d'un étudiant (`X-Student-Id`) |
+| `GET` | `/api/enrollments/{id}/progress` | Progression détaillée |
+| `PUT` | `/api/enrollments/{id}/lessons/{lessonId}/complete` | Marquer une leçon terminée |
+| `GET` | `/api/enrollments/check?studentId=...&courseId=...` | Vérifier une inscription |
