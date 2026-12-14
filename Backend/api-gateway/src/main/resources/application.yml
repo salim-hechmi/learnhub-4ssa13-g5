@@ -34,7 +34,7 @@ spring:
           uri: lb://marketplace-service
           order: 0
           predicates:
-            - Path=/api/orders/**,/api/payments/**,/api/invoices/**
+            - Path=/api/orders/**,/api/payments/**,/api/invoices/**,/api/instructors/*/sales-report,/api/library/**,/api/waitlist/**
           filters:
             - name: CircuitBreaker
               args:

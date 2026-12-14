@@ -1,9 +1,11 @@
 package tn.esprit.learnhub.marketplace.dto.request;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import tn.esprit.learnhub.marketplace.enums.PaymentMethod;
 
 @Schema(description = "Paiement sandbox simulé d'une commande")
@@ -24,6 +26,12 @@ public record CheckoutRequest(
         String cardNumber,
 
         @Schema(description = "Force un refus de paiement pour tester le scénario FAILED", example = "false")
-        Boolean simulateFailure
+        Boolean simulateFailure,
+
+        @Schema(description = "Adresse où envoyer la facture (envoi asynchrone RabbitMQ). "
+                + "Par défaut : en-tête X-User-Email transmis par la Gateway.", example = "etudiant@learnhub.tn")
+        @Email(message = "Adresse e-mail de facturation invalide")
+        @Size(max = 120, message = "Adresse e-mail trop longue")
+        String billingEmail
 ) {
 }

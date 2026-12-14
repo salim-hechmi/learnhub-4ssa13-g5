@@ -1,5 +1,6 @@
 package tn.esprit.learnhub.marketplace.dto.response;
 
+import tn.esprit.learnhub.marketplace.enums.InvoiceEmailStatus;
 import tn.esprit.learnhub.marketplace.enums.OrderStatus;
 import tn.esprit.learnhub.marketplace.enums.PaymentMethod;
 
@@ -21,6 +22,10 @@ public record InvoiceResponse(
         PaymentMethod paymentMethod,
         String transactionRef,
         /** PAID ou REFUNDED : la facture reste valable mais doit afficher le remboursement. */
-        OrderStatus orderStatus
+        OrderStatus orderStatus,
+        /** Envoi asynchrone par e-mail (RabbitMQ) : adresse, statut QUEUED / SENT / NO_EMAIL et date. */
+        String billingEmail,
+        InvoiceEmailStatus emailStatus,
+        LocalDateTime emailedAt
 ) {
 }

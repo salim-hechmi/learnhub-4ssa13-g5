@@ -286,6 +286,62 @@ Test réalisé : les deux instances du marketplace sont **arrêtées**, puis `GE
 
 ---
 
+## 🔗 Communication inter-services du Marketplace (Selim Hechmi)
+
+Le marketplace communique avec **course-service** (Nawres) et **learning-journey-service** (Aziz) en **synchrone** (OpenFeign via Eureka, circuit breaker Resilience4j), et avec RabbitMQ en **asynchrone** (consommateurs avec 3 tentatives puis file de lettres mortes `*.dlq`). Tous les endpoints passent par la Gateway (port 8080).
+
+### Fonctionnalités synchrones avec un microservice (course-service)
+
+| # | Endpoint | Logique métier |
+|---|----------|----------------|
+| 1 | `POST /api/orders/{id}/revalidate-prices` (et automatiquement au checkout) | **Garde-prix** : le prix d'une commande est un snapshot. Avant d'encaisser, chaque cours est relu sur course-service (prix réel et statut). Si le formateur a changé le prix, le snapshot est mis à jour et le checkout répond **409 `PRICE_CHANGED`** avec l'ancien et le nouveau total. L'étudiant confirme en relançant le paiement. Un cours dépublié rend la commande non payable. |
+| 2 | `GET /api/instructors/{instructorId}/sales-report` | **Rapport de ventes formateur** : son catalogue (course-service `/api/courses/instructor/{id}`) croisé avec les ventes, remboursements au prorata du montant rendu, CA net, **part formateur 70 %** et commission plateforme, prix moyen de vente comparé au prix actuel. Réservé à l'ADMIN ou au formateur lui-même. |
+
+### Fonctionnalités synchrones avec deux microservices (course-service + learning-journey-service)
+
+| # | Endpoint | Logique métier |
+|---|----------|----------------|
+| 3 | `GET /api/library/me` | **Bibliothèque de l'étudiant** : cours payés (marketplace), programme réel (course-service `/curriculum` : leçons, durée) et progression réelle (learning-journey `/api/enrollments/me`). Calcule le temps restant et signale les cours payés pas encore activés (`EN_ATTENTE_ACTIVATION`). Si un service est en panne, la bibliothèque reste consultable avec un avertissement. |
+| 4 | `GET /api/orders/{id}/refund-quote` · `POST /api/orders/{id}/refund-request` | **Politique de remboursement**, ligne par ligne : cours archivé ou supprimé par le formateur (course-service) = 100 %. Sinon, dans les 14 jours : progression ≤ 20 % = 100 %, ≤ 50 % = 50 %, au-delà = 0 % (learning-journey). La commande passe à `REFUNDED` avec le montant rendu (total ou partiel), puis `order.refunded` est publié. Si learning-journey ne répond pas, le service refuse de décider (503) plutôt que de rembourser à l'aveugle. |
+
+### Fonctionnalités asynchrones (RabbitMQ)
+
+| # | Flux | Logique métier |
+|---|------|----------------|
+| 5 | `learnhub.topic` → `course.published` → `marketplace.course-published.queue` | **Liste d'attente** (`POST /api/waitlist`) sur un cours encore en DRAFT. Quand course-service publie le cours, son événement est consommé : chaque étudiant en attente reçoit automatiquement une commande `PENDING` au prix réel de publication. Traitement idempotent : un message rejoué ne crée pas de doublon. |
+| 6 | `order.created` → `marketplace.order-expiration.delay-{N}s.queue` (TTL de file, sans consommateur) → dead-letter `order.expiration.due` → `marketplace.order-expiration.queue` | **Expiration des commandes impayées** : chaque commande a un délai de paiement (15 min, 2 min avec `start-all.ps1` pour la démo). À l'échéance, une commande toujours impayée passe à `EXPIRED` et `order.expired` est publié. Le verrou est partagé avec le checkout : une commande payée n'expire jamais. |
+| 7 | `invoice.issued` → `marketplace.invoice-mail.queue` → SMTP | **Facture par e-mail** : le paiement répond tout de suite, puis le consommateur envoie la facture HTML (Mailpit de Laragon, http://localhost:8025). Si le SMTP est en panne : 3 tentatives, puis le message va en DLQ. Le paiement n'est jamais annulé. L'envoi est suivi dans la facture (`emailStatus`). |
+
+`payment.completed` (une inscription par cours payé) et `order.refunded` restent publiés pour learning-journey-service.
+
+**Tests :**
+- `mvn test` : 20 tests, dont 8 de bout en bout ([InterServiceCommunicationIntegrationTest](Backend/marketplace-service/src/test/java/tn/esprit/learnhub/marketplace/InterServiceCommunicationIntegrationTest.java)).
+- Postman ([collection Gateway](Backend/api-gateway/postman/LearnHub-Gateway.postman_collection.json)) : dossier **5** (26 requêtes, 37 assertions) avec les vrais services, puis dossier **6** deux minutes plus tard (expiration).
+
+**Prérequis en mode intégration :**
+- **RabbitMQ** (service Windows, interface http://localhost:15672) ;
+- **Mailpit** de Laragon (démarré par `start-all.ps1`).
+
+**Pourquoi un TTL de file et non de message :** RabbitMQ n'expire un message que lorsqu'il arrive en tête de file. Si une même file mélange des délais différents (15 min puis 2 min), le message de 15 min bloque ceux de 2 min derrière lui. La file temporisée porte donc le TTL, et son nom contient le délai (`delay-120s`, `delay-900s`) : changer de délai crée une autre file au lieu de provoquer un conflit de déclaration.
+
+### Captures
+
+| Fonctions synchrones (Postman, dossier 5) | Fonctions asynchrones (Postman, dossier 5) |
+|---|---|
+| ![Synchrone](Documentation/Captures/interservices-postman-synchrone.png) | ![Asynchrone](Documentation/Captures/interservices-postman-asynchrone.png) |
+
+| Expiration 2 min plus tard (dossier 6) | Topologie RabbitMQ (files, consommateurs, liaisons) |
+|---|---|
+| ![Expiration](Documentation/Captures/interservices-postman-expiration.png) | ![RabbitMQ](Documentation/Captures/interservices-rabbitmq-files.png) |
+
+| Facture reçue dans Mailpit | Rapport Newman (26 requêtes, 37 assertions, 0 échec) |
+|---|---|
+| ![Mailpit](Documentation/Captures/interservices-mailpit-facture.png) | ![Résumé](Documentation/Captures/interservices-postman-resume.png) |
+
+Note : learning-journey identifie les étudiants par un **id numérique**. Le marketplace ne peut donc relier que les étudiants dont `X-User-Id` est numérique (sinon, il affiche un avertissement).
+
+---
+
 ## 📊 Suivi de Projet & Méthodologie Git
 
 - **Modèle de Branches :** GitFlow

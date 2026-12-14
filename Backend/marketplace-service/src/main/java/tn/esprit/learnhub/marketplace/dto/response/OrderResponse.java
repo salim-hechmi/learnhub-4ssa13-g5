@@ -18,6 +18,10 @@ public record OrderResponse(
         List<OrderItemResponse> items,
         List<PaymentResponse> payments,
         Long invoiceId,
-        String invoiceNumber
+        String invoiceNumber,
+        /** Montant rendu (remboursement total ou partiel), null si non remboursée. */
+        BigDecimal refundedAmount,
+        LocalDateTime refundedAt,
+        LocalDateTime expiredAt
 ) {
 }

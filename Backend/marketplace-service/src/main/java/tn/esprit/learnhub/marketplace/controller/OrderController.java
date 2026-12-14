@@ -20,14 +20,19 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import tn.esprit.learnhub.marketplace.dto.request.CreateOrderRequest;
+import tn.esprit.learnhub.marketplace.dto.request.RefundRequest;
 import tn.esprit.learnhub.marketplace.dto.request.UpdateOrderRequest;
 import tn.esprit.learnhub.marketplace.dto.request.UpdateOrderStatusRequest;
 import tn.esprit.learnhub.marketplace.dto.response.MarketplaceStatsResponse;
 import tn.esprit.learnhub.marketplace.dto.response.OrderResponse;
 import tn.esprit.learnhub.marketplace.dto.response.PageResponse;
+import tn.esprit.learnhub.marketplace.dto.response.PriceRevalidationResponse;
 import tn.esprit.learnhub.marketplace.dto.response.PurchaseCheckResponse;
+import tn.esprit.learnhub.marketplace.dto.response.RefundQuoteResponse;
 import tn.esprit.learnhub.marketplace.enums.OrderStatus;
 import tn.esprit.learnhub.marketplace.service.OrderService;
+import tn.esprit.learnhub.marketplace.service.impl.PriceRevalidationService;
+import tn.esprit.learnhub.marketplace.service.impl.RefundPolicyService;
 import tn.esprit.learnhub.marketplace.util.CurrentUser;
 
 import java.net.URI;
@@ -42,6 +47,8 @@ import java.util.List;
 public class OrderController {
 
     private final OrderService orderService;
+    private final PriceRevalidationService priceRevalidationService;
+    private final RefundPolicyService refundPolicyService;
 
     // ------------------------------ CREATE ------------------------------
     @PostMapping
@@ -135,6 +142,45 @@ public class OrderController {
     public ResponseEntity<OrderResponse> refund(@PathVariable @Positive Long id, CurrentUser user) {
         AdminGuard.requireAdmin(user);
         return ResponseEntity.ok(orderService.refundOrder(id));
+    }
+
+    // ------------------------ COMMUNICATION SYNCHRONE ------------------------
+
+    @PostMapping("/{id}/revalidate-prices")
+    @Operation(summary = "[Sync → course-service] Revérifier les prix d'une commande avant paiement",
+            description = "Relit le prix et le statut RÉELS de chaque cours sur course-service (OpenFeign), met à jour "
+                    + "le snapshot et le total si le formateur a changé un prix, et indique si la commande est payable. "
+                    + "Le checkout fait ce contrôle automatiquement (409 PRICE_CHANGED si le prix a bougé).")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Contrôle effectué (priceChanged, payable, détail par ligne)"),
+            @ApiResponse(responseCode = "409", description = "Commande déjà payée, remboursée ou expirée"),
+            @ApiResponse(responseCode = "503", description = "course-service indisponible")
+    })
+    public ResponseEntity<PriceRevalidationResponse> revalidatePrices(@PathVariable @Positive Long id, CurrentUser user) {
+        return ResponseEntity.ok(priceRevalidationService.revalidate(id, user));
+    }
+
+    @GetMapping("/{id}/refund-quote")
+    @Operation(summary = "[Sync → course-service + learning-journey] Simuler un remboursement",
+            description = "Calcule, sans rien modifier, le montant remboursable ligne par ligne : statut du cours "
+                    + "(course-service), progression de l'étudiant (learning-journey-service) et délai depuis le paiement.")
+    public ResponseEntity<RefundQuoteResponse> refundQuote(@PathVariable @Positive Long id, CurrentUser user) {
+        return ResponseEntity.ok(refundPolicyService.quote(id, user));
+    }
+
+    @PostMapping("/{id}/refund-request")
+    @Operation(summary = "[Sync → course-service + learning-journey] Demander le remboursement d'une commande",
+            description = "Applique la politique : cours retiré = 100 %, sinon dans les 14 jours, progression ≤ 20 % = 100 %, "
+                    + "≤ 50 % = 50 %, au-delà = 0 %. Commande REFUNDED avec le montant rendu, puis événement order.refunded.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Remboursement effectué (total ou partiel)"),
+            @ApiResponse(responseCode = "409", description = "Non remboursable selon la politique, ou commande non payée"),
+            @ApiResponse(responseCode = "503", description = "course-service ou learning-journey-service indisponible")
+    })
+    public ResponseEntity<RefundQuoteResponse> refundRequest(@PathVariable @Positive Long id,
+                                                             @Valid @RequestBody(required = false) RefundRequest request,
+                                                             CurrentUser user) {
+        return ResponseEntity.ok(refundPolicyService.request(id, request != null ? request.reason() : null, user));
     }
 
     // ------------------------------ DELETE ------------------------------

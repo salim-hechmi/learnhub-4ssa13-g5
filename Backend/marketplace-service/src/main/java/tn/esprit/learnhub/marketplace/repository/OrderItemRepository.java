@@ -33,6 +33,23 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, Long> {
                                   @Param("courseId") Long courseId,
                                   @Param("status") OrderStatus status);
 
+    /** Lignes vendues (commandes payées ou remboursées) de plusieurs cours : rapport de ventes formateur. */
+    @Query("""
+            select oi from OrderItem oi join fetch oi.order o
+            where oi.courseId in :courseIds and o.status in :statuses
+            """)
+    List<OrderItem> findSoldItems(@Param("courseIds") Collection<Long> courseIds,
+                                  @Param("statuses") Collection<OrderStatus> statuses);
+
+    /** Cours payés d'un étudiant (bibliothèque, du plus récent au plus ancien). */
+    @Query("""
+            select oi from OrderItem oi join fetch oi.order o
+            where o.studentId = :studentId and o.status = :status
+            order by o.paidAt desc, oi.id asc
+            """)
+    List<OrderItem> findItemsOfStudent(@Param("studentId") String studentId,
+                                       @Param("status") OrderStatus status);
+
     /** Top des cours vendus : [courseId, courseTitle, salesCount, revenue]. */
     @Query("""
             select oi.courseId, max(oi.courseTitle), count(oi), sum(oi.unitPrice)
