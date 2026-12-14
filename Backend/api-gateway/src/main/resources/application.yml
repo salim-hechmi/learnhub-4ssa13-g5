@@ -22,10 +22,10 @@ spring:
       globalcors:
         cors-configurations:
           '[/**]':
-            allowed-origins: "http://localhost:4200"
+            allowed-origins: "${FRONT_ORIGINS:http://localhost:4200}"
             allowed-methods: "*"
             allowed-headers: "*"
-            exposed-headers: "Location"
+            exposed-headers: "Location,X-Served-By"
 
       routes:
         # ---------------- Selim Hechmi : marketplace-service ----------------
