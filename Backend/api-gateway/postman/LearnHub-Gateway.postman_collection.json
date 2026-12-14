@@ -5,10 +5,30 @@
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
-    { "key": "gatewayUrl", "value": "http://localhost:8080" },
-    { "key": "eurekaUrl", "value": "http://localhost:8761" },
-    { "key": "studentId", "value": "a1b2c3d4-0000-4000-8000-000000000001" },
-    { "key": "adminId", "value": "admin-0000-4000-8000-000000000099" }
+    {
+      "key": "gatewayUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "eurekaUrl",
+      "value": "http://localhost:8761"
+    },
+    {
+      "key": "studentId",
+      "value": "a1b2c3d4-0000-4000-8000-000000000001"
+    },
+    {
+      "key": "adminId",
+      "value": "admin-0000-4000-8000-000000000099"
+    },
+    {
+      "key": "journeyStudentId",
+      "value": "1"
+    },
+    {
+      "key": "instructorId",
+      "value": "instructor-001"
+    }
   ],
   "item": [
     {
@@ -16,33 +36,75 @@
       "item": [
         {
           "name": "Registre Eureka : gateway et microservices enregistrés",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "const apps = pm.response.json().applications.application;",
-            "const count = name => { const a = apps.find(x => x.name === name); return a ? [].concat(a.instance).length : 0; };",
-            "pm.test('Statut HTTP 200', () => pm.response.to.have.status(200));",
-            "pm.test('API-GATEWAY enregistrée dans Eureka', () => pm.expect(count('API-GATEWAY')).to.be.at.least(1));",
-            "pm.test('MARKETPLACE-SERVICE : 2 instances', () => pm.expect(count('MARKETPLACE-SERVICE')).to.eql(2));",
-            "pm.test('COURSE-SERVICE : 2 instances', () => pm.expect(count('COURSE-SERVICE')).to.eql(2));",
-            "apps.forEach(a => console.log(a.name, [].concat(a.instance).map(i => i.ipAddr + ':' + i.port.$).join(' , ')));"
-          ] } }],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const apps = pm.response.json().applications.application;",
+                  "const count = name => { const a = apps.find(x => x.name === name); return a ? [].concat(a.instance).length : 0; };",
+                  "pm.test('Statut HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('API-GATEWAY enregistrée dans Eureka', () => pm.expect(count('API-GATEWAY')).to.be.at.least(1));",
+                  "pm.test('MARKETPLACE-SERVICE : 2 instances', () => pm.expect(count('MARKETPLACE-SERVICE')).to.eql(2));",
+                  "pm.test('COURSE-SERVICE : 2 instances', () => pm.expect(count('COURSE-SERVICE')).to.eql(2));",
+                  "apps.forEach(a => console.log(a.name, [].concat(a.instance).map(i => i.ipAddr + ':' + i.port.$).join(' , ')));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
-            "header": [{ "key": "Accept", "value": "application/json" }],
-            "url": { "raw": "{{eurekaUrl}}/eureka/apps", "host": ["{{eurekaUrl}}"], "path": ["eureka", "apps"] }
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{eurekaUrl}}/eureka/apps",
+              "host": [
+                "{{eurekaUrl}}"
+              ],
+              "path": [
+                "eureka",
+                "apps"
+              ]
+            }
           }
         },
         {
           "name": "Routes déclarées dans la Gateway",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "const routes = pm.response.json();",
-            "pm.test('Statut HTTP 200', () => pm.response.to.have.status(200));",
-            "pm.test('Une route par microservice (7)', () => {",
-            "  ['marketplace-service','course-service','identity-service','learning-journey-service','assessment-service','community-service','ai-learning-coach-service']",
-            "    .forEach(id => pm.expect(routes.map(r => r.route_id)).to.include(id));",
-            "});",
-            "pm.test('Routage via Eureka (lb://)', () => routes.forEach(r => pm.expect(r.uri).to.match(/^lb:\\/\\//)));"
-          ] } }],
-          "request": { "method": "GET", "header": [], "url": { "raw": "{{gatewayUrl}}/actuator/gateway/routes", "host": ["{{gatewayUrl}}"], "path": ["actuator", "gateway", "routes"] } }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const routes = pm.response.json();",
+                  "pm.test('Statut HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Une route par microservice (7)', () => {",
+                  "  ['marketplace-service','course-service','identity-service','learning-journey-service','assessment-service','community-service','ai-learning-coach-service']",
+                  "    .forEach(id => pm.expect(routes.map(r => r.route_id)).to.include(id));",
+                  "});",
+                  "pm.test('Routage via Eureka (lb://)', () => routes.forEach(r => pm.expect(r.uri).to.match(/^lb:\\/\\//)));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/actuator/gateway/routes",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "actuator",
+                "gateway",
+                "routes"
+              ]
+            }
+          }
         }
       ]
     },
@@ -51,64 +113,219 @@
       "item": [
         {
           "name": "marketplace-service : indicateurs du backoffice",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('Statut HTTP 200', () => pm.response.to.have.status(200));",
-            "pm.test('Réponse du marketplace (chiffre d\\'affaires, commandes)', () => {",
-            "  const b = pm.response.json();",
-            "  pm.expect(b).to.have.property('totalOrders');",
-            "});"
-          ] } }],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Statut HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Réponse du marketplace (chiffre d\\'affaires, commandes)', () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b).to.have.property('totalOrders');",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "header": [
-              { "key": "X-User-Id", "value": "{{adminId}}" },
-              { "key": "X-User-Roles", "value": "ADMIN" }
+              {
+                "key": "X-User-Id",
+                "value": "{{adminId}}"
+              },
+              {
+                "key": "X-User-Roles",
+                "value": "ADMIN"
+              }
             ],
-            "url": { "raw": "{{gatewayUrl}}/api/orders/stats", "host": ["{{gatewayUrl}}"], "path": ["api", "orders", "stats"] }
+            "url": {
+              "raw": "{{gatewayUrl}}/api/orders/stats",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "stats"
+              ]
+            }
           }
         },
         {
           "name": "course-service : catalogue des cours publiés",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('Statut HTTP 200', () => pm.response.to.have.status(200));",
-            "pm.test('Réponse JSON de course-service', () => pm.response.to.be.json);"
-          ] } }],
-          "request": { "method": "GET", "header": [], "url": { "raw": "{{gatewayUrl}}/api/courses", "host": ["{{gatewayUrl}}"], "path": ["api", "courses"] } }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Statut HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Réponse JSON de course-service', () => pm.response.to.be.json);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/courses",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "courses"
+              ]
+            }
+          }
         },
         {
           "name": "identity-service : profil connecté",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('La Gateway trouve identity-service dans Eureka (pas de 503)', () => pm.expect(pm.response.code).to.not.eql(503));"
-          ] } }],
-          "request": { "method": "GET", "header": [{ "key": "X-User-Id", "value": "{{studentId}}" }], "url": { "raw": "{{gatewayUrl}}/api/me", "host": ["{{gatewayUrl}}"], "path": ["api", "me"] } }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('La Gateway trouve identity-service dans Eureka (pas de 503)', () => pm.expect(pm.response.code).to.not.eql(503));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{studentId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/me",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "me"
+              ]
+            }
+          }
         },
         {
           "name": "learning-journey-service : inscriptions d'un étudiant",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('La Gateway trouve learning-journey-service dans Eureka (pas de 503)', () => pm.expect(pm.response.code).to.not.eql(503));"
-          ] } }],
-          "request": { "method": "GET", "header": [], "url": { "raw": "{{gatewayUrl}}/api/students/{{studentId}}/enrollments", "host": ["{{gatewayUrl}}"], "path": ["api", "students", "{{studentId}}", "enrollments"] } }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('La Gateway trouve learning-journey-service dans Eureka (pas de 503)', () => pm.expect(pm.response.code).to.not.eql(503));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/students/{{studentId}}/enrollments",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "{{studentId}}",
+                "enrollments"
+              ]
+            }
+          }
         },
         {
           "name": "assessment-service : détail d'un quiz",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('La Gateway trouve assessment-service dans Eureka (pas de 503)', () => pm.expect(pm.response.code).to.not.eql(503));"
-          ] } }],
-          "request": { "method": "GET", "header": [], "url": { "raw": "{{gatewayUrl}}/api/quizzes/1", "host": ["{{gatewayUrl}}"], "path": ["api", "quizzes", "1"] } }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('La Gateway trouve assessment-service dans Eureka (pas de 503)', () => pm.expect(pm.response.code).to.not.eql(503));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/quizzes/1",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "quizzes",
+                "1"
+              ]
+            }
+          }
         },
         {
           "name": "community-service : avis d'un cours",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('La Gateway trouve community-service dans Eureka (pas de 503)', () => pm.expect(pm.response.code).to.not.eql(503));"
-          ] } }],
-          "request": { "method": "GET", "header": [], "url": { "raw": "{{gatewayUrl}}/api/courses/1/reviews", "host": ["{{gatewayUrl}}"], "path": ["api", "courses", "1", "reviews"] } }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('La Gateway trouve community-service dans Eureka (pas de 503)', () => pm.expect(pm.response.code).to.not.eql(503));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/courses/1/reviews",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "courses",
+                "1",
+                "reviews"
+              ]
+            }
+          }
         },
         {
           "name": "ai-learning-coach-service : recommandations",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('La Gateway trouve ai-learning-coach-service dans Eureka (pas de 503)', () => pm.expect(pm.response.code).to.not.eql(503));"
-          ] } }],
-          "request": { "method": "GET", "header": [], "url": { "raw": "{{gatewayUrl}}/api/students/{{studentId}}/recommendations", "host": ["{{gatewayUrl}}"], "path": ["api", "students", "{{studentId}}", "recommendations"] } }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('La Gateway trouve ai-learning-coach-service dans Eureka (pas de 503)', () => pm.expect(pm.response.code).to.not.eql(503));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/students/{{studentId}}/recommendations",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "{{studentId}}",
+                "recommendations"
+              ]
+            }
+          }
         }
       ]
     },
@@ -117,20 +334,67 @@
       "item": [
         {
           "name": "marketplace-service (algorithme Weighted 3:1)",
-          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Statut HTTP 200', () => pm.response.to.have.status(200));"] } }],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Statut HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "header": [
-              { "key": "X-User-Id", "value": "{{adminId}}" },
-              { "key": "X-User-Roles", "value": "ADMIN" }
+              {
+                "key": "X-User-Id",
+                "value": "{{adminId}}"
+              },
+              {
+                "key": "X-User-Roles",
+                "value": "ADMIN"
+              }
             ],
-            "url": { "raw": "{{gatewayUrl}}/api/orders/stats", "host": ["{{gatewayUrl}}"], "path": ["api", "orders", "stats"] }
+            "url": {
+              "raw": "{{gatewayUrl}}/api/orders/stats",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "stats"
+              ]
+            }
           }
         },
         {
           "name": "course-service (algorithme Random)",
-          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Statut HTTP 200', () => pm.response.to.have.status(200));"] } }],
-          "request": { "method": "GET", "header": [], "url": { "raw": "{{gatewayUrl}}/api/courses", "host": ["{{gatewayUrl}}"], "path": ["api", "courses"] } }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Statut HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/courses",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "courses"
+              ]
+            }
+          }
         }
       ]
     },
@@ -140,23 +404,155 @@
       "item": [
         {
           "name": "marketplace 8085 (poids 3)",
-          "event": [{ "listen": "test", "script": { "exec": ["const c = pm.response.json().measurements.find(m => m.statistic === 'COUNT').value;", "console.log('marketplace 8085 :', c);", "pm.test('Requêtes reçues par 8085 : ' + c, () => pm.expect(c).to.be.above(0));"] } }],
-          "request": { "method": "GET", "header": [], "url": { "raw": "http://localhost:8085/actuator/metrics/http.server.requests?tag=uri:/api/orders/stats", "protocol": "http", "host": ["localhost"], "port": "8085", "path": ["actuator", "metrics", "http.server.requests"], "query": [{ "key": "tag", "value": "uri:/api/orders/stats" }] } }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const c = pm.response.json().measurements.find(m => m.statistic === 'COUNT').value;",
+                  "console.log('marketplace 8085 :', c);",
+                  "pm.test('Requêtes reçues par 8085 : ' + c, () => pm.expect(c).to.be.above(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "http://localhost:8085/actuator/metrics/http.server.requests?tag=uri:/api/orders/stats",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8085",
+              "path": [
+                "actuator",
+                "metrics",
+                "http.server.requests"
+              ],
+              "query": [
+                {
+                  "key": "tag",
+                  "value": "uri:/api/orders/stats"
+                }
+              ]
+            }
+          }
         },
         {
           "name": "marketplace 8095 (poids 1)",
-          "event": [{ "listen": "test", "script": { "exec": ["const c = pm.response.json().measurements.find(m => m.statistic === 'COUNT').value;", "console.log('marketplace 8095 :', c);", "pm.test('Requêtes reçues par 8095 : ' + c, () => pm.expect(c).to.be.above(0));"] } }],
-          "request": { "method": "GET", "header": [], "url": { "raw": "http://localhost:8095/actuator/metrics/http.server.requests?tag=uri:/api/orders/stats", "protocol": "http", "host": ["localhost"], "port": "8095", "path": ["actuator", "metrics", "http.server.requests"], "query": [{ "key": "tag", "value": "uri:/api/orders/stats" }] } }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const c = pm.response.json().measurements.find(m => m.statistic === 'COUNT').value;",
+                  "console.log('marketplace 8095 :', c);",
+                  "pm.test('Requêtes reçues par 8095 : ' + c, () => pm.expect(c).to.be.above(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "http://localhost:8095/actuator/metrics/http.server.requests?tag=uri:/api/orders/stats",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8095",
+              "path": [
+                "actuator",
+                "metrics",
+                "http.server.requests"
+              ],
+              "query": [
+                {
+                  "key": "tag",
+                  "value": "uri:/api/orders/stats"
+                }
+              ]
+            }
+          }
         },
         {
           "name": "course 8082 (Random)",
-          "event": [{ "listen": "test", "script": { "exec": ["const c = pm.response.json().measurements.find(m => m.statistic === 'COUNT').value;", "console.log('course 8082 :', c);", "pm.test('Requêtes reçues par 8082 : ' + c, () => pm.expect(c).to.be.above(0));"] } }],
-          "request": { "method": "GET", "header": [], "url": { "raw": "http://localhost:8082/actuator/metrics/http.server.requests?tag=uri:/api/courses", "protocol": "http", "host": ["localhost"], "port": "8082", "path": ["actuator", "metrics", "http.server.requests"], "query": [{ "key": "tag", "value": "uri:/api/courses" }] } }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const c = pm.response.json().measurements.find(m => m.statistic === 'COUNT').value;",
+                  "console.log('course 8082 :', c);",
+                  "pm.test('Requêtes reçues par 8082 : ' + c, () => pm.expect(c).to.be.above(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "http://localhost:8082/actuator/metrics/http.server.requests?tag=uri:/api/courses",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8082",
+              "path": [
+                "actuator",
+                "metrics",
+                "http.server.requests"
+              ],
+              "query": [
+                {
+                  "key": "tag",
+                  "value": "uri:/api/courses"
+                }
+              ]
+            }
+          }
         },
         {
           "name": "course 8092 (Random)",
-          "event": [{ "listen": "test", "script": { "exec": ["const c = pm.response.json().measurements.find(m => m.statistic === 'COUNT').value;", "console.log('course 8092 :', c);", "pm.test('Requêtes reçues par 8092 : ' + c, () => pm.expect(c).to.be.above(0));"] } }],
-          "request": { "method": "GET", "header": [], "url": { "raw": "http://localhost:8092/actuator/metrics/http.server.requests?tag=uri:/api/courses", "protocol": "http", "host": ["localhost"], "port": "8092", "path": ["actuator", "metrics", "http.server.requests"], "query": [{ "key": "tag", "value": "uri:/api/courses" }] } }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const c = pm.response.json().measurements.find(m => m.statistic === 'COUNT').value;",
+                  "console.log('course 8092 :', c);",
+                  "pm.test('Requêtes reçues par 8092 : ' + c, () => pm.expect(c).to.be.above(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "http://localhost:8092/actuator/metrics/http.server.requests?tag=uri:/api/courses",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8092",
+              "path": [
+                "actuator",
+                "metrics",
+                "http.server.requests"
+              ],
+              "query": [
+                {
+                  "key": "tag",
+                  "value": "uri:/api/courses"
+                }
+              ]
+            }
+          }
         }
       ]
     },
@@ -165,30 +561,1193 @@
       "item": [
         {
           "name": "Appel du marketplace : réponse de secours",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('503 renvoyé par le fallback de la Gateway', () => {",
-            "  pm.response.to.have.status(503);",
-            "  pm.expect(pm.response.json().source).to.include('fallback');",
-            "});",
-            "console.log('cause :', pm.response.json().cause);"
-          ] } }],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('503 renvoyé par le fallback de la Gateway', () => {",
+                  "  pm.response.to.have.status(503);",
+                  "  pm.expect(pm.response.json().source).to.include('fallback');",
+                  "});",
+                  "console.log('cause :', pm.response.json().cause);"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "header": [
-              { "key": "X-User-Id", "value": "{{adminId}}" },
-              { "key": "X-User-Roles", "value": "ADMIN" }
+              {
+                "key": "X-User-Id",
+                "value": "{{adminId}}"
+              },
+              {
+                "key": "X-User-Roles",
+                "value": "ADMIN"
+              }
             ],
-            "url": { "raw": "{{gatewayUrl}}/api/orders/stats", "host": ["{{gatewayUrl}}"], "path": ["api", "orders", "stats"] }
+            "url": {
+              "raw": "{{gatewayUrl}}/api/orders/stats",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "stats"
+              ]
+            }
           }
         },
         {
           "name": "État du circuit breaker",
-          "event": [{ "listen": "test", "script": { "exec": [
-            "const cb = pm.response.json().circuitBreakers.marketplaceCB;",
-            "console.log('marketplaceCB :', cb.state, 'échecs', cb.failureRate);",
-            "pm.test('État du circuit : ' + cb.state, () => pm.expect(['CLOSED','OPEN','HALF_OPEN']).to.include(cb.state));"
-          ] } }],
-          "request": { "method": "GET", "header": [], "url": { "raw": "{{gatewayUrl}}/actuator/circuitbreakers", "host": ["{{gatewayUrl}}"], "path": ["actuator", "circuitbreakers"] } }
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const cb = pm.response.json().circuitBreakers.marketplaceCB;",
+                  "console.log('marketplaceCB :', cb.state, 'échecs', cb.failureRate);",
+                  "pm.test('État du circuit : ' + cb.state, () => pm.expect(['CLOSED','OPEN','HALF_OPEN']).to.include(cb.state));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/actuator/circuitbreakers",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "actuator",
+                "circuitbreakers"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Communication inter-services (synchrone + asynchrone)",
+      "description": "À lancer dans l'ordre (Runner) avec course-service, learning-journey-service, RabbitMQ et Mailpit démarrés (start-all.ps1). Prépare 2 cours chez course-service, puis enchaîne les 4 fonctions synchrones et les 3 asynchrones du marketplace.",
+      "item": [
+        {
+          "name": "Préparation : cours A (créé puis publié, 60 TND)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Cours A créé chez course-service', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('courseA', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/courses",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "courses"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Microservices avec Spring Cloud\",\n  \"description\": \"Cours de démonstration (Postman)\",\n  \"price\": 60,\n  \"level\": \"INTERMEDIATE\",\n  \"instructorId\": \"{{instructorId}}\",\n  \"categoryId\": 1\n}"
+            }
+          }
+        },
+        {
+          "name": "Préparation : publier le cours A",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Cours A publié', () => pm.expect(pm.response.json().status).to.eql('PUBLISHED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/courses/{{courseA}}/publish",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "courses",
+                "{{courseA}}",
+                "publish"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Préparation : cours B (reste en DRAFT, 80 TND)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Cours B créé en DRAFT', () => pm.expect(pm.response.json().status).to.eql('DRAFT'));",
+                  "pm.collectionVariables.set('courseB', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/courses",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "courses"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Kubernetes pour développeurs\",\n  \"description\": \"Cours de démonstration (Postman)\",\n  \"price\": 80,\n  \"level\": \"INTERMEDIATE\",\n  \"instructorId\": \"{{instructorId}}\",\n  \"categoryId\": 1\n}"
+            }
+          }
+        },
+        {
+          "name": "SYNC 1 · commande du cours A (snapshot 60 TND)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Commande PENDING à 60', () => { pm.response.to.have.status(201); pm.expect(pm.response.json().totalAmount).to.eql(60); });",
+                  "pm.collectionVariables.set('orderA', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{journeyStudentId}}"
+              },
+              {
+                "key": "X-User-Roles",
+                "value": "STUDENT"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/orders",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"courseIds\": [{{courseA}}] }"
+            }
+          }
+        },
+        {
+          "name": "SYNC 1 · le formateur passe le prix à 75 (course-service)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Prix modifié chez course-service', () => pm.expect(pm.response.json().price).to.eql(75));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/courses/{{courseA}}",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "courses",
+                "{{courseA}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Microservices avec Spring Cloud\",\n  \"description\": \"Cours de démonstration (Postman)\",\n  \"price\": 75,\n  \"level\": \"INTERMEDIATE\",\n  \"instructorId\": \"{{instructorId}}\",\n  \"categoryId\": 1\n}"
+            }
+          }
+        },
+        {
+          "name": "SYNC 1 · revérifier les prix de la commande (Feign course-service)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const b = pm.response.json();",
+                  "pm.test('Changement de prix détecté : 60 -> 75', () => { pm.expect(b.priceChanged).to.be.true; pm.expect(b.newTotal).to.eql(75); pm.expect(b.difference).to.eql(15); });",
+                  "pm.test('Commande toujours payable', () => pm.expect(b.payable).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{journeyStudentId}}"
+              },
+              {
+                "key": "X-User-Roles",
+                "value": "STUDENT"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/orders/{{orderA}}/revalidate-prices",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "{{orderA}}",
+                "revalidate-prices"
+              ]
+            }
+          }
+        },
+        {
+          "name": "SYNC 1 · le formateur repasse le prix à 80",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Prix 80', () => pm.expect(pm.response.json().price).to.eql(80));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/courses/{{courseA}}",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "courses",
+                "{{courseA}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Microservices avec Spring Cloud\",\n  \"description\": \"Cours de démonstration (Postman)\",\n  \"price\": 80,\n  \"level\": \"INTERMEDIATE\",\n  \"instructorId\": \"{{instructorId}}\",\n  \"categoryId\": 1\n}"
+            }
+          }
+        },
+        {
+          "name": "SYNC 1 · checkout refusé 409 PRICE_CHANGED (garde-prix)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('409 : prix changé, aucun encaissement', () => { pm.response.to.have.status(409); pm.expect(pm.response.json().error).to.eql('PRICE_CHANGED'); });",
+                  "pm.test('Nouveau total proposé : 80', () => pm.expect(pm.response.json().revalidation.newTotal).to.eql(80));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{journeyStudentId}}"
+              },
+              {
+                "key": "X-User-Roles",
+                "value": "STUDENT"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/payments/checkout",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "checkout"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"orderId\": {{orderA}}, \"method\": \"PAYPAL\" }"
+            }
+          }
+        },
+        {
+          "name": "ASYNC 3 · checkout confirmé + facture envoyée par e-mail (invoice.issued)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const b = pm.response.json();",
+                  "pm.test('Paiement accepté au nouveau prix', () => { pm.response.to.have.status(200); pm.expect(b.payment.amount).to.eql(80); });",
+                  "pm.test('E-mail de facture mis en file RabbitMQ', () => pm.expect(b.invoice.emailStatus).to.eql('QUEUED'));",
+                  "pm.collectionVariables.set('invoiceNumber', b.invoice.invoiceNumber);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{journeyStudentId}}"
+              },
+              {
+                "key": "X-User-Roles",
+                "value": "STUDENT"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/payments/checkout",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "checkout"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"orderId\": {{orderA}}, \"method\": \"STRIPE\", \"cardNumber\": \"4242424242424242\", \"billingEmail\": \"etudiant@learnhub.tn\" }"
+            }
+          }
+        },
+        {
+          "name": "ASYNC 3 · facture reçue dans Mailpit (consommateur RabbitMQ)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "setTimeout(() => {}, 3000); // laisse le consommateur envoyer l'e-mail"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('E-mail de la facture présent dans Mailpit', () => {",
+                  "  const subjects = pm.response.json().messages.map(m => m.Subject);",
+                  "  pm.expect(subjects.some(s => s.includes(pm.collectionVariables.get('invoiceNumber')))).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "http://localhost:8025/api/v1/messages",
+              "host": [
+                "http://localhost:8025"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "messages"
+              ]
+            }
+          }
+        },
+        {
+          "name": "SYNC 3 · learning-journey : inscription au cours A (Aziz)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Inscription créée', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('enrollmentA', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/enrollments",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "enrollments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"studentId\": {{journeyStudentId}}, \"courseId\": {{courseA}}, \"courseTitle\": \"Microservices avec Spring Cloud\", \"totalLessons\": 10 }"
+            }
+          }
+        },
+        {
+          "name": "SYNC 3 · learning-journey : leçon 1 terminée",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Leçon validée', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/enrollments/{{enrollmentA}}/lessons/1/complete",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "enrollments",
+                "{{enrollmentA}}",
+                "lessons",
+                "1",
+                "complete"
+              ]
+            }
+          }
+        },
+        {
+          "name": "SYNC 3 · learning-journey : leçon 2 terminée",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Leçon validée', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/enrollments/{{enrollmentA}}/lessons/2/complete",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "enrollments",
+                "{{enrollmentA}}",
+                "lessons",
+                "2",
+                "complete"
+              ]
+            }
+          }
+        },
+        {
+          "name": "SYNC 3 · learning-journey : leçon 3 terminée",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Leçon validée', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/enrollments/{{enrollmentA}}/lessons/3/complete",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "enrollments",
+                "{{enrollmentA}}",
+                "lessons",
+                "3",
+                "complete"
+              ]
+            }
+          }
+        },
+        {
+          "name": "SYNC 3 · bibliothèque (Feign course-service + learning-journey)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const b = pm.response.json();",
+                  "const a = b.courses.find(c => c.courseId == pm.collectionVariables.get('courseA'));",
+                  "pm.test('Cours A dans la bibliothèque, progression 30 % lue chez learning-journey', () => { pm.expect(a.progressPercent).to.eql(30); pm.expect(a.learningStatus).to.eql('EN_COURS'); });",
+                  "pm.test('Programme lu chez course-service (totalLessons)', () => pm.expect(a).to.have.property('totalLessons'));",
+                  "pm.test('Résumé calculé', () => pm.expect(b.summary.coursesOwned).to.be.at.least(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{journeyStudentId}}"
+              },
+              {
+                "key": "X-User-Roles",
+                "value": "STUDENT"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/library/me",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "library",
+                "me"
+              ]
+            }
+          }
+        },
+        {
+          "name": "SYNC 4 · simulation de remboursement (course-service + learning-journey)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const b = pm.response.json();",
+                  "pm.test('30 % suivis -> 50 % remboursables : 40 TND', () => { pm.expect(b.refundableAmount).to.eql(40); pm.expect(b.lines[0].refundRatePercent).to.eql(50); });",
+                  "pm.test('Rien n\\'est modifié', () => pm.expect(b.executed).to.be.false);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{journeyStudentId}}"
+              },
+              {
+                "key": "X-User-Roles",
+                "value": "STUDENT"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/orders/{{orderA}}/refund-quote",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "{{orderA}}",
+                "refund-quote"
+              ]
+            }
+          }
+        },
+        {
+          "name": "SYNC 4 · demande de remboursement appliquée",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const b = pm.response.json();",
+                  "pm.test('Commande remboursée de 40 TND (partiel)', () => { pm.expect(b.orderStatus).to.eql('REFUNDED'); pm.expect(b.refundableAmount).to.eql(40); pm.expect(b.executed).to.be.true; });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{journeyStudentId}}"
+              },
+              {
+                "key": "X-User-Roles",
+                "value": "STUDENT"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/orders/{{orderA}}/refund-request",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "{{orderA}}",
+                "refund-request"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Le cours est trop avancé pour moi\"\n}"
+            }
+          }
+        },
+        {
+          "name": "SYNC 4 · deuxième demande refusée (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Déjà remboursée : 409', () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{journeyStudentId}}"
+              },
+              {
+                "key": "X-User-Roles",
+                "value": "STUDENT"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/orders/{{orderA}}/refund-request",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "{{orderA}}",
+                "refund-request"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        },
+        {
+          "name": "SYNC 2 · rapport de ventes du formateur (Feign course-service)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const b = pm.response.json();",
+                  "const a = b.courses.find(c => c.courseId == pm.collectionVariables.get('courseA'));",
+                  "pm.test('Catalogue du formateur lu chez course-service', () => pm.expect(b.coursesInCatalog).to.be.at.least(2));",
+                  "pm.test('Vente et remboursement partiel du cours A comptés', () => { pm.expect(a.salesCount).to.be.at.least(1); pm.expect(a.refundedAmount).to.be.at.least(40); });",
+                  "pm.test('Part formateur 70 % + commission = net', () => pm.expect(Math.round((b.instructorEarnings + b.platformCommission) * 100)).to.eql(Math.round(b.netRevenue * 100)));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{adminId}}"
+              },
+              {
+                "key": "X-User-Roles",
+                "value": "ADMIN"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/instructors/{{instructorId}}/sales-report",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "instructors",
+                "{{instructorId}}",
+                "sales-report"
+              ]
+            }
+          }
+        },
+        {
+          "name": "SYNC 2 · un autre formateur ne voit pas ce rapport (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "instructor-autre"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/instructors/{{instructorId}}/sales-report",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "instructors",
+                "{{instructorId}}",
+                "sales-report"
+              ]
+            }
+          }
+        },
+        {
+          "name": "ASYNC 1 · liste d'attente sur le cours B (DRAFT)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Inscrit en attente', () => { pm.response.to.have.status(201); pm.expect(pm.response.json().status).to.eql('WAITING'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{journeyStudentId}}"
+              },
+              {
+                "key": "X-User-Roles",
+                "value": "STUDENT"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/waitlist",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "waitlist"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"courseId\": {{courseB}} }"
+            }
+          }
+        },
+        {
+          "name": "ASYNC 1 · cours déjà publié : achat direct (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('409', () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{journeyStudentId}}"
+              },
+              {
+                "key": "X-User-Roles",
+                "value": "STUDENT"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/waitlist",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "waitlist"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"courseId\": {{courseA}} }"
+            }
+          }
+        },
+        {
+          "name": "ASYNC 1 · Nawres publie le cours B -> course.published sur RabbitMQ",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Cours B publié', () => pm.expect(pm.response.json().status).to.eql('PUBLISHED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/courses/{{courseB}}/publish",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "courses",
+                "{{courseB}}",
+                "publish"
+              ]
+            }
+          }
+        },
+        {
+          "name": "ASYNC 1 · commande créée automatiquement par le consommateur",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "setTimeout(() => {}, 3000); // laisse RabbitMQ livrer course.published"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const e = pm.response.json().find(w => w.courseId == pm.collectionVariables.get('courseB'));",
+                  "pm.test('Liste d\\'attente convertie en commande', () => { pm.expect(e.status).to.eql('CONVERTED'); pm.expect(e.orderId).to.be.a('number'); });",
+                  "pm.collectionVariables.set('waitlistOrder', e.orderId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{journeyStudentId}}"
+              },
+              {
+                "key": "X-User-Roles",
+                "value": "STUDENT"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/waitlist/my",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "waitlist",
+                "my"
+              ]
+            }
+          }
+        },
+        {
+          "name": "ASYNC 2 · la commande auto-créée attend son paiement (PENDING)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('PENDING au prix de publication (80)', () => { pm.expect(pm.response.json().status).to.eql('PENDING'); pm.expect(pm.response.json().totalAmount).to.eql(80); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{journeyStudentId}}"
+              },
+              {
+                "key": "X-User-Roles",
+                "value": "STUDENT"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/orders/{{waitlistOrder}}",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "{{waitlistOrder}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "RabbitMQ : files du marketplace (interface de gestion)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const names = pm.response.json().map(q => q.name);",
+                  "['marketplace.course-published.queue','marketplace.order-expiration.queue','marketplace.invoice-mail.queue']",
+                  "  .forEach(n => pm.test('File ' + n, () => pm.expect(names).to.include(n)));",
+                  "pm.test(\"File temporisée avec TTL de file (délai de paiement)\", () => {",
+                  "  const d = pm.response.json().find(q => q.name.startsWith(\"marketplace.order-expiration.delay-\"));",
+                  "  pm.expect(d.arguments[\"x-message-ttl\"]).to.be.above(0);",
+                  "  pm.expect(d.consumers).to.eql(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "http://localhost:15672/api/queues",
+              "host": [
+                "http://localhost:15672"
+              ],
+              "path": [
+                "api",
+                "queues"
+              ]
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "guest",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "guest",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Expiration automatique (relancer 2 min après le dossier 5)",
+      "description": "start-all.ps1 lance le marketplace avec un délai de paiement de 2 minutes (15 min en production). Le message order.created reste ce délai dans marketplace.order-expiration.delay-120s.queue (TTL de la file) puis est redirigé (DLX) vers la file d'expiration.",
+      "item": [
+        {
+          "name": "ASYNC 2 · commande non payée expirée (TTL + dead-letter)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('EXPIRED', () => pm.expect(pm.response.json().status).to.eql('EXPIRED'));",
+                  "pm.test('Date d\\'expiration renseignée', () => pm.expect(pm.response.json().expiredAt).to.be.a('string'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{journeyStudentId}}"
+              },
+              {
+                "key": "X-User-Roles",
+                "value": "STUDENT"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/orders/{{waitlistOrder}}",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "{{waitlistOrder}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "ASYNC 2 · une commande expirée ne peut plus être payée (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('409', () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{journeyStudentId}}"
+              },
+              {
+                "key": "X-User-Roles",
+                "value": "STUDENT"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/payments/checkout",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "checkout"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"orderId\": {{waitlistOrder}}, \"method\": \"PAYPAL\" }"
+            }
+          }
         }
       ]
     }

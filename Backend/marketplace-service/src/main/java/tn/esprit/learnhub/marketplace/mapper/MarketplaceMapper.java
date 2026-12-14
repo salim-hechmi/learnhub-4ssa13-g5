@@ -55,7 +55,10 @@ public class MarketplaceMapper {
                 items,
                 payments,
                 inv != null ? inv.getId() : null,
-                inv != null ? inv.getInvoiceNumber() : null);
+                inv != null ? inv.getInvoiceNumber() : null,
+                o.getRefundedAmount(),
+                o.getRefundedAt(),
+                o.getExpiredAt());
     }
 
     public InvoiceResponse toInvoiceResponse(Invoice inv) {
@@ -75,6 +78,9 @@ public class MarketplaceMapper {
                 o.getPaidAt(),
                 success.map(Payment::getMethod).orElse(null),
                 success.map(Payment::getTransactionRef).orElse(null),
-                o.getStatus());
+                o.getStatus(),
+                inv.getBillingEmail(),
+                inv.getEmailStatus(),
+                inv.getEmailedAt());
     }
 }

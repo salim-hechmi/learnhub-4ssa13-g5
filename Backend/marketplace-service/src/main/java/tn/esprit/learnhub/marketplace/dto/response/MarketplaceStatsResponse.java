@@ -10,6 +10,7 @@ public record MarketplaceStatsResponse(
         long paidOrders,
         long failedOrders,
         long refundedOrders,
+        long expiredOrders,
         BigDecimal totalRevenue,
         BigDecimal averageBasket,
         String currency,

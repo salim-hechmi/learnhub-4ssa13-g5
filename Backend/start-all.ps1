@@ -8,7 +8,9 @@
 #     marketplace-service: 8085 et 8095   (Selim Hechmi, MySQL db_marketplace)
 #     -> le marketplace lit les prix sur course-service via Eureka + OpenFeign
 #     api-gateway        : 8080   (point d'accès unique, Swagger unifié, load balancing, circuit breaker)
-#     Prérequis : Java 17+, Maven, MySQL démarré sur le port 3306 (Laragon / XAMPP, root sans mot de passe)
+#     rabbitmq / mailpit : 5672 (+ interface http://localhost:15672) / SMTP 1025 (+ http://localhost:8025)
+#     Prérequis : Java 17+, Maven, MySQL démarré sur le port 3306 (Laragon / XAMPP, root sans mot de passe),
+#                 RabbitMQ (service Windows) pour les fonctionnalités asynchrones
 #
 #  Mode "local" : 2 Eureka + 2 marketplace seulement, base H2 en mémoire, aucun MySQL nécessaire
 #
@@ -17,7 +19,10 @@
 #     powershell -ExecutionPolicy Bypass -File .\start-all.ps1 -Mode local
 #  Arrêt : .\stop-all.ps1        Journaux : dossier Backend\logs
 # =====================================================================
-param([ValidateSet('integration', 'local')][string]$Mode = 'integration')
+param(
+    [ValidateSet('integration', 'local')][string]$Mode = 'integration',
+    [string]$OrderExpiry = '2m'
+)
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -80,10 +85,23 @@ if ($Mode -eq 'integration') {
     $profile = 'local'
 }
 
+if ($Mode -eq 'integration') {
+    # Mailpit (fourni avec Laragon) reçoit les factures envoyées par le consommateur RabbitMQ du marketplace
+    $mailpit = Get-ChildItem 'C:\laragon\bin\mailpit' -Recurse -Filter 'mailpit.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($mailpit -and -not (Get-NetTCPConnection -LocalPort 1025 -State Listen -ErrorAction SilentlyContinue)) {
+        Start-Process $mailpit.FullName -WindowStyle Hidden
+        Write-Host '  -> Mailpit (SMTP 1025, boîte de réception http://localhost:8025)'
+    }
+    if (-not (Test-NetConnection localhost -Port 5672 -InformationLevel Quiet -WarningAction SilentlyContinue)) {
+        Write-Warning 'RabbitMQ ne répond pas sur le port 5672 : les fonctionnalités asynchrones seront en attente.'
+    }
+}
+
 Write-Host "Démarrage de marketplace-service (2 instances, profil $profile)..."
 # INSTANCE_WEIGHT : poids annoncé dans Eureka, utilisé par l'algorithme Weighted de la Gateway (75 % / 25 %)
-Start-Jar 'marketplace-service' 'marketplace-8085' @("--spring.profiles.active=$profile", '--INSTANCE_WEIGHT=3')
-Start-Jar 'marketplace-service' 'marketplace-8095' @("--spring.profiles.active=$profile", '--server.port=8095', '--INSTANCE_WEIGHT=1')
+# ORDER_EXPIRATION_DELAY : délai de paiement avant expiration automatique (15 min en production, 2 min pour la démo)
+Start-Jar 'marketplace-service' 'marketplace-8085' @("--spring.profiles.active=$profile", '--INSTANCE_WEIGHT=3', "--ORDER_EXPIRATION_DELAY=$OrderExpiry")
+Start-Jar 'marketplace-service' 'marketplace-8095' @("--spring.profiles.active=$profile", '--server.port=8095', '--INSTANCE_WEIGHT=1', "--ORDER_EXPIRATION_DELAY=$OrderExpiry")
 Wait-Url 'http://localhost:8085/actuator/health' 'Marketplace 8085'
 Wait-Url 'http://localhost:8095/actuator/health' 'Marketplace 8095'
 
@@ -96,3 +114,7 @@ Write-Host 'Les instances apparaissent dans Eureka en moins d''une minute :'
 Write-Host '  http://localhost:8761   et   http://127.0.0.1:8762'
 Write-Host 'Point d''accès unique (Postman, frontend) : http://localhost:8080'
 Write-Host 'Swagger unifié                           : http://localhost:8080/swagger-ui.html'
+if ($Mode -eq 'integration') {
+    Write-Host 'RabbitMQ (files et messages)             : http://localhost:15672'
+    Write-Host 'Mailpit (factures envoyées par e-mail)   : http://localhost:8025'
+}

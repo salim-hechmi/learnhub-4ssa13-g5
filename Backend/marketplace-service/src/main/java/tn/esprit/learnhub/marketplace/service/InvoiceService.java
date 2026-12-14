@@ -12,6 +12,9 @@ public interface InvoiceService {
     /** Génère (une seule fois) la facture d'une commande qui vient d'être payée. */
     Invoice issueInvoiceFor(Order order);
 
+    /** Idem, en mémorisant l'adresse où la facture sera envoyée par e-mail (asynchrone). */
+    Invoice issueInvoiceFor(Order order, String billingEmail);
+
     InvoiceResponse getInvoice(Long id, CurrentUser user);
 
     InvoiceResponse getInvoiceByOrder(Long orderId, CurrentUser user);

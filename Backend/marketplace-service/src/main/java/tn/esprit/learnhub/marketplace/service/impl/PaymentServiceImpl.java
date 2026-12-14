@@ -6,11 +6,13 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tn.esprit.learnhub.marketplace.dto.event.InvoiceIssuedEvent;
 import tn.esprit.learnhub.marketplace.dto.request.CheckoutRequest;
 import tn.esprit.learnhub.marketplace.dto.response.CheckoutResponse;
 import tn.esprit.learnhub.marketplace.dto.response.InvoiceResponse;
 import tn.esprit.learnhub.marketplace.dto.response.PageResponse;
 import tn.esprit.learnhub.marketplace.dto.response.PaymentResponse;
+import tn.esprit.learnhub.marketplace.dto.response.PriceRevalidationResponse;
 import tn.esprit.learnhub.marketplace.entity.Invoice;
 import tn.esprit.learnhub.marketplace.entity.Order;
 import tn.esprit.learnhub.marketplace.entity.OrderItem;
@@ -20,6 +22,8 @@ import tn.esprit.learnhub.marketplace.enums.PaymentMethod;
 import tn.esprit.learnhub.marketplace.enums.PaymentStatus;
 import tn.esprit.learnhub.marketplace.exception.BusinessException;
 import tn.esprit.learnhub.marketplace.exception.ConflictException;
+import tn.esprit.learnhub.marketplace.exception.ExternalServiceUnavailableException;
+import tn.esprit.learnhub.marketplace.exception.PriceChangedException;
 import tn.esprit.learnhub.marketplace.exception.ResourceNotFoundException;
 import tn.esprit.learnhub.marketplace.mapper.MarketplaceMapper;
 import tn.esprit.learnhub.marketplace.messaging.OrderPaidDomainEvent;
@@ -45,7 +49,9 @@ import java.util.List;
  *   <li>carte se terminant par 9995       -> refus "fonds insuffisants"</li>
  *   <li>tout le reste                     -> SUCCESS</li>
  * </ul>
- * En cas de SUCCESS : commande PAID + facture + événement PaymentCompleted (après commit).
+ * Avant d'encaisser, le prix de chaque cours est revérifié sur course-service (garde-prix) :
+ * si le catalogue a changé, la commande est mise à jour et le paiement refusé en 409 (à confirmer).
+ * En cas de SUCCESS : commande PAID + facture + événements PaymentCompleted et InvoiceIssued (après commit).
  */
 @Slf4j
 @Service
@@ -63,8 +69,10 @@ public class PaymentServiceImpl implements PaymentService {
     private final InvoiceService invoiceService;
     private final MarketplaceMapper mapper;
     private final ApplicationEventPublisher eventPublisher;
+    private final PriceRevalidationService priceRevalidationService;
 
     @Override
+    @Transactional(noRollbackFor = PriceChangedException.class) // le nouveau prix est conservé
     public CheckoutResponse checkout(CheckoutRequest request, CurrentUser user) {
         Order order = orderRepository.findByIdForUpdate(request.orderId())
                 .orElseThrow(() -> new ResourceNotFoundException("Commande introuvable : id=" + request.orderId()));
@@ -75,6 +83,10 @@ public class PaymentServiceImpl implements PaymentService {
         }
         if (order.getStatus() == OrderStatus.REFUNDED) {
             throw new ConflictException("La commande #" + order.getId() + " a été remboursée : créez une nouvelle commande");
+        }
+        if (order.getStatus() == OrderStatus.EXPIRED) {
+            throw new ConflictException("La commande #" + order.getId()
+                    + " a expiré (délai de paiement dépassé) : créez une nouvelle commande");
         }
         if (request.method() == PaymentMethod.STRIPE && request.cardNumber() == null) {
             throw new BusinessException("Le numéro de carte est obligatoire pour un paiement par carte");
@@ -89,6 +101,19 @@ public class PaymentServiceImpl implements PaymentService {
         if (!owned.isEmpty()) {
             throw new ConflictException("Cours déjà acheté(s) dans une autre commande : " + owned
                     + ". Retirez-les de la commande #" + order.getId() + " avant de payer");
+        }
+
+        // Garde-prix (appel synchrone course-service) : jamais d'encaissement sur un prix périmé
+        try {
+            PriceRevalidationResponse check = priceRevalidationService.revalidate(order);
+            if (check.priceChanged() || !check.payable()) {
+                orderRepository.flush();
+                throw new PriceChangedException(check);
+            }
+        } catch (ExternalServiceUnavailableException ex) {
+            // Catalogue en panne : le snapshot pris à la création reste un prix valable, on n'empêche pas la vente
+            log.warn("Garde-prix impossible pour la commande #{} (course-service indisponible) : prix snapshot conservé",
+                    order.getId());
         }
 
         String declineReason = simulateGateway(request);
@@ -111,8 +136,15 @@ public class PaymentServiceImpl implements PaymentService {
             order.setStatus(OrderStatus.PAID);
             order.setPaidAt(now);
             orderRepository.flush();
-            Invoice invoice = invoiceService.issueInvoiceFor(order);
+            String billingEmail = request.billingEmail() != null ? request.billingEmail() : user.email();
+            Invoice invoice = invoiceService.issueInvoiceFor(order, billingEmail);
             invoiceResponse = mapper.toInvoiceResponse(invoice);
+            if (invoice.getBillingEmail() != null) {
+                // Après commit : envoi de la facture par e-mail, en asynchrone (RabbitMQ)
+                eventPublisher.publishEvent(new InvoiceIssuedEvent(invoice.getId(), invoice.getInvoiceNumber(),
+                        order.getId(), order.getStudentId(), invoice.getBillingEmail(), order.getTotalAmount(),
+                        order.getCurrency(), invoice.getIssuedAt()));
+            }
 
             // Événement interne -> publié sur RabbitMQ APRÈS le commit (voir MarketplaceEventPublisher)
             eventPublisher.publishEvent(new OrderPaidDomainEvent(
@@ -122,7 +154,8 @@ public class PaymentServiceImpl implements PaymentService {
                     now));
 
             message = "Paiement accepté. Facture " + invoice.getInvoiceNumber()
-                    + " émise, l'accès aux cours est en cours d'activation.";
+                    + " émise" + (invoice.getBillingEmail() != null ? " (envoi par e-mail à " + invoice.getBillingEmail() + " en cours)" : "")
+                    + ", l'accès aux cours est en cours d'activation.";
             log.info("Paiement accepté commande #{} ({} {}) ref={}",
                     order.getId(), order.getTotalAmount(), order.getCurrency(), payment.getTransactionRef());
         } else {

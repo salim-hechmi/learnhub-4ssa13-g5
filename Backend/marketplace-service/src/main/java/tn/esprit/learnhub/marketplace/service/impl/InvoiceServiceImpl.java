@@ -8,6 +8,7 @@ import tn.esprit.learnhub.marketplace.dto.response.InvoiceResponse;
 import tn.esprit.learnhub.marketplace.dto.response.PageResponse;
 import tn.esprit.learnhub.marketplace.entity.Invoice;
 import tn.esprit.learnhub.marketplace.entity.Order;
+import tn.esprit.learnhub.marketplace.enums.InvoiceEmailStatus;
 import tn.esprit.learnhub.marketplace.exception.ResourceNotFoundException;
 import tn.esprit.learnhub.marketplace.mapper.MarketplaceMapper;
 import tn.esprit.learnhub.marketplace.repository.InvoiceRepository;
@@ -30,13 +31,21 @@ public class InvoiceServiceImpl implements InvoiceService {
      */
     @Override
     public Invoice issueInvoiceFor(Order order) {
+        return issueInvoiceFor(order, null);
+    }
+
+    @Override
+    public Invoice issueInvoiceFor(Order order, String billingEmail) {
         if (order.getInvoice() != null) {
             return order.getInvoice(); // idempotent
         }
+        boolean hasEmail = billingEmail != null && !billingEmail.isBlank();
         LocalDateTime issuedAt = order.getPaidAt() != null ? order.getPaidAt() : LocalDateTime.now();
         Invoice invoice = Invoice.builder()
                 .invoiceNumber(String.format("INV-%d-%06d", issuedAt.getYear(), order.getId()))
                 .issuedAt(issuedAt)
+                .billingEmail(hasEmail ? billingEmail.trim() : null)
+                .emailStatus(hasEmail ? InvoiceEmailStatus.QUEUED : InvoiceEmailStatus.NO_EMAIL)
                 .build();
         order.attachInvoice(invoice);
         return invoiceRepository.save(invoice);

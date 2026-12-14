@@ -38,6 +38,24 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USER:guest}
     password: ${RABBITMQ_PASSWORD:guest}
+    listener:
+      simple:
+        # Échec du consommateur : 3 tentatives (2 s, 4 s), puis le message part dans la DLQ (pas de boucle infinie)
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 2s
+          multiplier: 2
+
+  # ---------- SMTP (facture envoyée par le consommateur RabbitMQ) ----------
+  # En local : Mailpit fourni avec Laragon (SMTP 1025, boîte de réception web http://localhost:8025)
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+    properties:
+      mail.smtp.connectiontimeout: 3000
+      mail.smtp.timeout: 5000
 
   # ---------- OpenFeign + Circuit Breaker ----------
   cloud:
@@ -47,6 +65,10 @@ spring:
       client:
         config:
           course-service:
+            connect-timeout: 3000
+            read-timeout: 5000
+            logger-level: basic
+          learning-journey-service:
             connect-timeout: 3000
             read-timeout: 5000
             logger-level: basic
@@ -94,6 +116,32 @@ marketplace:
     payment-completed-routing-key: payment.completed
     payment-completed-queue: journey.payment-completed.queue
     order-refunded-routing-key: order.refunded
+    # --- Fonctions asynchrones ---
+    order-created-routing-key: order.created
+    order-expired-routing-key: order.expired
+    # préfixe : la file réelle porte le délai (ex. marketplace.order-expiration.delay-120s.queue)
+    order-expiration-delay-queue-prefix: marketplace.order-expiration.delay
+    order-expiration-due-routing-key: order.expiration.due
+    order-expiration-queue: marketplace.order-expiration.queue
+    invoice-issued-routing-key: invoice.issued
+    invoice-mail-queue: marketplace.invoice-mail.queue
+    # Événement de course-service (Nawres) consommé par la liste d'attente
+    course-exchange: learnhub.topic
+    course-published-routing-key: course.published
+    course-published-queue: marketplace.course-published.queue
+  # Délai pour payer une commande avant son expiration automatique (TTL du message RabbitMQ)
+  order-expiration:
+    delay: ${ORDER_EXPIRATION_DELAY:15m}
+  # Politique de remboursement (fonction synchrone course-service + learning-journey)
+  refund:
+    window-days: 14
+    full-refund-max-progress: 20
+    partial-refund-max-progress: 50
+    partial-refund-percent: 50
+  # Rapport de ventes formateur : part reversée au formateur (le reste = commission plateforme)
+  instructor-share-rate: 0.70
+  mail:
+    from: factures@learnhub.tn
   seed-demo-data: true
 
 # ---------- Actuator ----------
@@ -105,6 +153,9 @@ management:
   endpoint:
     health:
       show-details: always
+  health:
+    mail:
+      enabled: false   # Mailpit éteint ne doit pas rendre le service DOWN (l'e-mail est asynchrone)
   info:
     env:
       enabled: true
@@ -149,6 +200,10 @@ spring:
       enabled: false
     discovery:
       enabled: false
+  rabbitmq:
+    listener:
+      simple:
+        auto-startup: false   # pas de RabbitMQ en standalone : les consommateurs ne démarrent pas
 eureka:
   client:
     enabled: false
@@ -167,6 +222,10 @@ spring:
   cloud:
     config:
       enabled: false
+  rabbitmq:
+    listener:
+      simple:
+        auto-startup: false
   datasource:
     url: jdbc:h2:mem:db_marketplace;DB_CLOSE_DELAY=-1
     username: sa
