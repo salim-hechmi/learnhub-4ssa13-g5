@@ -1,0 +1,42 @@
+@import './app/features/marketplace/shared/marketplace-theme.css';
+
+html, body { margin: 0; background: #0b1120; }
+/* Le shell du back office est lui-même un .mk : pas de double marge une fois imbriqué */
+.mk .mk { padding: 0; min-height: 0; background: transparent; }
+
+.lh-top { display: flex; align-items: center; gap: 24px; padding: 12px 20px; flex-wrap: wrap; }
+.lh-brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 700; font-size: 18px; }
+.lh-brand small { font-weight: 400; font-size: 12px; color: var(--muted); }
+.lh-logo { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center;
+  background: linear-gradient(135deg, var(--blue), var(--purple)); color: #fff; }
+.lh-nav { display: flex; gap: 4px; flex: 1; flex-wrap: wrap; }
+.lh-nav a { color: var(--text-2); text-decoration: none; padding: 7px 12px; border-radius: 9px; font-size: 14px; }
+.lh-nav a:hover { background: var(--blue-soft); color: var(--text); }
+.lh-nav a.active { background: var(--blue); color: #fff; }
+.lh-who { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.lh-who select { min-width: 210px; }
+.lh-served { color: var(--emerald); }
+
+.lh-page { display: flex; flex-direction: column; gap: 20px; }
+.lh-hero h1 { margin: 0 0 6px; font-size: 26px; }
+.lh-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.lh-card { padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+.lh-card h3 { margin: 0; font-size: 16px; }
+.lh-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.lh-spacer { flex: 1; }
+.lh-tag { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--blue-soft); color: var(--blue-2); font-weight: 600; }
+.lh-tag.green { background: var(--emerald-soft); color: var(--emerald); }
+.lh-tag.amber { background: var(--amber-soft); color: var(--amber); }
+.lh-tag.red { background: var(--red-soft); color: var(--red); }
+.lh-tag.purple { background: var(--purple-soft); color: var(--purple); }
+.lh-progress { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.lh-progress > span { display: block; height: 100%; background: linear-gradient(90deg, var(--blue), var(--emerald)); }
+.lh-form { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); align-items: end; }
+.lh-form .mk-field { min-width: 0; }
+.lh-form .mk-input { width: 100%; min-width: 0; box-sizing: border-box; }
+.lh-msg { padding: 12px 14px; border-radius: var(--r-md); font-size: 14px; }
+.lh-msg.ok { background: var(--emerald-soft); color: var(--emerald); }
+.lh-msg.ko { background: var(--red-soft); color: var(--red); }
+.lh-msg.warn { background: var(--amber-soft); color: var(--amber); }
+.lh-strip { display: flex; flex-wrap: wrap; gap: 4px; }
+.lh-strip span { width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: #fff; }

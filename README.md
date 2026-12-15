@@ -132,26 +132,17 @@ learnhub-4ssa13-g5/
 - **Docker & Docker Compose** (pour l'infrastructure MySQL / RabbitMQ)
 - **Node.js 18+** (pour l'application cliente Frontend)
 
-### 1. Démarrer l'infrastructure (Bases & Message Broker)
-\`\`\`bash
-docker-compose up -d
-\`\`\`
+### 1. Tout lancer avec Docker (recommandé)
+```bash
+docker compose up -d --build
+```
+Front : [http://localhost:4200](http://localhost:4200) · Gateway : [http://localhost:8080](http://localhost:8080) · Eureka : [http://localhost:8761](http://localhost:8761). Détails dans la section [Docker](#-docker--images-docker-hub-docker-compose-et-front).
 
-### 2. Démarrer un microservice Backend (Exemple : Marketplace)
-\`\`\`bash
-cd Backend/marketplace-service
-mvn clean spring-boot:run
-\`\`\`
-- Documentation Swagger interactive : [http://localhost:8085/swagger-ui.html](http://localhost:8085/swagger-ui.html)
-- Console base H2 (mode dev immédiat) : [http://localhost:8085/h2-console](http://localhost:8085/h2-console)
-
-### 3. Démarrer le Frontend
-\`\`\`bash
-cd Frontend
-npm install
-npm start
-\`\`\`
-- Interface Web accessible sur : [http://localhost:3000](http://localhost:3000)
+### 2. Sans Docker (développement)
+```powershell
+Backend\start-all.ps1 -Mode integration    # 2 Eureka, 2 course, 2 journey, 2 marketplace, Gateway
+cd Frontend\learnhub-client; npm install; npm start   # front sur http://localhost:4200 (proxy /api -> 8080)
+```
 
 ---
 
@@ -339,6 +330,85 @@ Le marketplace communique avec **course-service** (Nawres) et **learning-journey
 | ![Mailpit](Documentation/Captures/interservices-mailpit-facture.png) | ![Résumé](Documentation/Captures/interservices-postman-resume.png) |
 
 Note : learning-journey identifie les étudiants par un **id numérique**. Le marketplace ne peut donc relier que les étudiants dont `X-User-Id` est numérique (sinon, il affiche un avertissement).
+
+---
+
+## 🐳 Docker : images Docker Hub, docker compose et front
+
+### Images (Docker Hub : [hub.docker.com/u/dybala10](https://hub.docker.com/u/dybala10))
+
+| Image | Dockerfile | Contenu |
+|---|---|---|
+| `dybala10/learnhub-eureka-server` | [Backend/eureka-server/Dockerfile](Backend/eureka-server/Dockerfile) | Annuaire Eureka (2 conteneurs répliqués) |
+| `dybala10/learnhub-api-gateway` | [Backend/api-gateway/Dockerfile](Backend/api-gateway/Dockerfile) | Point d'accès unique, load balancing, circuit breaker |
+| `dybala10/learnhub-course-service` | [Backend/course-service/Dockerfile](Backend/course-service/Dockerfile) | Catalogue (Nawres) |
+| `dybala10/learnhub-learning-journey-service` | [Backend/learning-journey-service/Dockerfile](Backend/learning-journey-service/Dockerfile) | Parcours (Aziz) |
+| `dybala10/learnhub-marketplace-service` | [Backend/marketplace-service/Dockerfile](Backend/marketplace-service/Dockerfile) | Commandes, paiements, factures (Selim) |
+| `dybala10/learnhub-frontend` | [Frontend/learnhub-client/Dockerfile](Frontend/learnhub-client/Dockerfile) | Front Angular servi par nginx |
+
+Chaque Dockerfile Java est **multi-étapes** : Maven compile le JAR (cache Maven partagé grâce à BuildKit), puis seule une JRE 17 Alpine l'exécute. L'image tourne avec un utilisateur non-root, écrit ses journaux dans `/app/logs` (volume) et déclare un `HEALTHCHECK` sur `/actuator/health`.
+
+Publication : `docker login -u dybala10`, puis [docker-push.ps1](docker-push.ps1) (build + push en `1.0.0` et `latest`).
+
+### docker compose ([docker-compose.yml](docker-compose.yml))
+
+| Exigence | Réalisation |
+|---|---|
+| Une base par microservice | `course-db`, `journey-db`, `marketplace-db` (MySQL 8, une base par conteneur) |
+| Même réseau | Tous les conteneurs sont sur le réseau bridge `learnhub-net` et se joignent par leur nom (`eureka1`, `rabbitmq`, `api-gateway`…) |
+| Un volume par conteneur | Bases : `/var/lib/mysql` ; RabbitMQ : `/var/lib/rabbitmq` ; Mailpit : `/data` ; services Java : `/app/logs` ; front : `/var/log/nginx` (15 volumes nommés) |
+| Ordre de lancement | `depends_on` + `condition: service_healthy` : bases, RabbitMQ et Mailpit → Eureka 1 et 2 → instance 1 de chaque service → instance 2 → Gateway → front |
+| Communication | Synchrone : OpenFeign via Eureka (marketplace → course, marketplace → learning-journey). Asynchrone : RabbitMQ (`course.published`, expiration des commandes, facture par e-mail). Front → nginx → Gateway → services |
+| Plusieurs instances | 2 Eureka, 2 course-service, 2 learning-journey-service, 2 marketplace-service |
+
+**Load balancing** (configuré dans la Gateway) : marketplace = **Weighted 3:1**, course = **Random**, learning-journey = **Round Robin**. La Gateway ajoute l'en-tête `X-Served-By` à chaque réponse, avec l'instance Eureka qui a répondu (`course-service:course-2`…). La page **Load balancing** du front envoie N requêtes et affiche la répartition.
+
+Seuls ces ports sont publiés sur la machine ; les microservices ne sont joignables que par la Gateway :
+
+| URL | Service |
+|---|---|
+| http://localhost:4200 | Front |
+| http://localhost:8080 | API Gateway (Swagger unifié : `/swagger-ui.html`) |
+| http://localhost:8761 · http://localhost:8762 | Eureka 1 et 2 |
+| http://localhost:15673 | RabbitMQ (guest / guest) : 15672 et 5672 restent au RabbitMQ installé sous Windows |
+| http://localhost:8025 | Mailpit (factures envoyées par e-mail) |
+
+```bash
+docker compose up -d --build     # construire et lancer (environ 2,7 Go de RAM)
+docker compose ps                # état et santé des 15 conteneurs
+docker compose logs -f marketplace-service-1
+docker compose down              # arrêter (les volumes, donc les données, sont conservés)
+```
+
+### Captures (pile Docker)
+
+| 15 conteneurs « healthy », images Docker Hub, 15 volumes | Eureka 1 : 2 instances par microservice, réplique eureka2 |
+|---|---|
+| ![docker compose ps](Documentation/Captures/docker-compose-ps.png) | ![Eureka](Documentation/Captures/docker-eureka-8761.png) |
+
+| RabbitMQ (conteneur) : files, 2 consommateurs, DLQ | Front : load balancing Weighted 3:1 mesuré (X-Served-By) |
+|---|---|
+| ![RabbitMQ](Documentation/Captures/docker-rabbitmq.png) | ![Load balancing](Documentation/Captures/docker-front-load-balancing.png) |
+
+| Front : accueil, chaque service vérifié via la Gateway | Front : bibliothèque (marketplace + course + learning-journey) |
+|---|---|
+| ![Accueil](Documentation/Captures/docker-front-accueil.png) | ![Bibliothèque](Documentation/Captures/docker-front-bibliotheque.png) |
+
+Tests sur la pile Docker : Postman dossier 5 → **37/37**, dossier 6 (expiration 2 min plus tard) → **3/3**.
+Après un redémarrage complet de Docker, attendre environ une minute : les caches Eureka des services se mettent à jour avec les nouvelles adresses des conteneurs.
+
+### Front ([Frontend/learnhub-client](Frontend/learnhub-client))
+
+Application Angular 18 (composants standalone, signals). Elle n'appelle **que la Gateway** : en Docker, nginx relaie `/api/**` au conteneur `api-gateway:8080` ; avec `npm start`, [proxy.conf.json](Frontend/learnhub-client/proxy.conf.json) relaie vers `localhost:8080`. Le sélecteur **Profil** (Étudiant, Formateur, Administrateur) envoie les en-têtes d'identité `X-User-*` et `X-Student-Id`, en attendant Keycloak.
+
+| Page | Microservices consommés |
+|---|---|
+| Accueil | Vérifie en direct course, learning-journey et marketplace, avec l'instance qui répond |
+| Catalogue | course-service : cours publiés et à venir, création, prix, publication ; achat et liste d'attente (marketplace) |
+| Mon parcours | learning-journey-service : inscriptions, progression leçon par leçon |
+| Inter-services | Les 7 fonctionnalités du marketplace : bibliothèque, garde-prix et paiement, remboursement, liste d'attente et expiration, rapport formateur |
+| Back office | marketplace-service : tableau de bord, commandes, transactions, factures |
+| Load balancing | N requêtes vers un service, répartition par instance (`X-Served-By`) |
 
 ---
 

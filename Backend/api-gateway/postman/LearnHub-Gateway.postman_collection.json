@@ -28,6 +28,14 @@
     {
       "key": "instructorId",
       "value": "instructor-001"
+    },
+    {
+      "key": "rabbitUrl",
+      "value": "http://localhost:15672"
+    },
+    {
+      "key": "mailpitUrl",
+      "value": "http://localhost:8025"
     }
   ],
   "item": [
@@ -668,7 +676,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Microservices avec Spring Cloud\",\n  \"description\": \"Cours de démonstration (Postman)\",\n  \"price\": 60,\n  \"level\": \"INTERMEDIATE\",\n  \"instructorId\": \"{{instructorId}}\",\n  \"categoryId\": 1\n}"
+              "raw": "{\n  \"title\": \"Microservices avec Spring Cloud\",\n  \"description\": \"Cours de démonstration (Postman)\",\n  \"price\": 60,\n  \"level\": \"INTERMEDIATE\",\n  \"instructorId\": \"{{instructorId}}\"\n}"
             }
           }
         },
@@ -734,7 +742,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Kubernetes pour développeurs\",\n  \"description\": \"Cours de démonstration (Postman)\",\n  \"price\": 80,\n  \"level\": \"INTERMEDIATE\",\n  \"instructorId\": \"{{instructorId}}\",\n  \"categoryId\": 1\n}"
+              "raw": "{\n  \"title\": \"Kubernetes pour développeurs\",\n  \"description\": \"Cours de démonstration (Postman)\",\n  \"price\": 80,\n  \"level\": \"INTERMEDIATE\",\n  \"instructorId\": \"{{instructorId}}\"\n}"
             }
           }
         },
@@ -816,7 +824,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Microservices avec Spring Cloud\",\n  \"description\": \"Cours de démonstration (Postman)\",\n  \"price\": 75,\n  \"level\": \"INTERMEDIATE\",\n  \"instructorId\": \"{{instructorId}}\",\n  \"categoryId\": 1\n}"
+              "raw": "{\n  \"title\": \"Microservices avec Spring Cloud\",\n  \"description\": \"Cours de démonstration (Postman)\",\n  \"price\": 75,\n  \"level\": \"INTERMEDIATE\",\n  \"instructorId\": \"{{instructorId}}\"\n}"
             }
           }
         },
@@ -893,7 +901,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Microservices avec Spring Cloud\",\n  \"description\": \"Cours de démonstration (Postman)\",\n  \"price\": 80,\n  \"level\": \"INTERMEDIATE\",\n  \"instructorId\": \"{{instructorId}}\",\n  \"categoryId\": 1\n}"
+              "raw": "{\n  \"title\": \"Microservices avec Spring Cloud\",\n  \"description\": \"Cours de démonstration (Postman)\",\n  \"price\": 80,\n  \"level\": \"INTERMEDIATE\",\n  \"instructorId\": \"{{instructorId}}\"\n}"
             }
           }
         },
@@ -1018,9 +1026,9 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "http://localhost:8025/api/v1/messages",
+              "raw": "{{mailpitUrl}}/api/v1/messages",
               "host": [
-                "http://localhost:8025"
+                "{{mailpitUrl}}"
               ],
               "path": [
                 "api",
@@ -1634,9 +1642,9 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "http://localhost:15672/api/queues",
+              "raw": "{{rabbitUrl}}/api/queues",
               "host": [
-                "http://localhost:15672"
+                "{{rabbitUrl}}"
               ],
               "path": [
                 "api",
