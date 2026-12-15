@@ -3,6 +3,7 @@
 #
 #  Mode "integration" (par défaut) : 2 Eureka + 2 course + 2 learning-journey + 2 marketplace
 #     eureka-server      : http://localhost:8761  et  http://127.0.0.1:8762
+#     config-server      : http://localhost:8888  (configuration centralisée du marketplace et de la Gateway)
 #     course-service     : 8082 et 8092   (Nawres Soua, MySQL learnhub_course_db)
 #     learning-journey   : 8083 et 8084   (Mohamed Aziz Ben Mami, MySQL learnhub_journey_db)
 #     marketplace-service: 8085 et 8095   (Selim Hechmi, MySQL db_marketplace)
@@ -68,6 +69,11 @@ Start-Jar 'eureka-server' 'eureka-peer2' @('--spring.profiles.active=peer2')
 Wait-Url 'http://localhost:8761/actuator/health' 'Eureka 8761'
 Wait-Url 'http://127.0.0.1:8762/actuator/health' 'Eureka 8762'
 
+# Config Server : à démarrer avant les services qui y lisent leur configuration (marketplace, Gateway)
+Write-Host 'Démarrage du Config Server (port 8888)...'
+Start-Jar 'config-server' 'config-server-8888' @()
+Wait-Url 'http://localhost:8888/actuator/health' 'Config Server 8888'
+
 if ($Mode -eq 'integration') {
     Write-Host 'Démarrage de course-service (2 instances)...'
     # RabbitMQ n'est pas lancé en local : on ne le compte pas dans /actuator/health
@@ -114,6 +120,7 @@ Write-Host 'Les instances apparaissent dans Eureka en moins d''une minute :'
 Write-Host '  http://localhost:8761   et   http://127.0.0.1:8762'
 Write-Host 'Point d''accès unique (Postman, frontend) : http://localhost:8080'
 Write-Host 'Swagger unifié                           : http://localhost:8080/swagger-ui.html'
+Write-Host 'Config Server (config du marketplace)    : http://localhost:8888/marketplace-service/default'
 if ($Mode -eq 'integration') {
     Write-Host 'RabbitMQ (files et messages)             : http://localhost:15672'
     Write-Host 'Mailpit (factures envoyées par e-mail)   : http://localhost:8025'

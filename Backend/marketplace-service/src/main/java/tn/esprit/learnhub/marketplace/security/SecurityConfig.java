@@ -53,6 +53,8 @@ public class SecurityConfig {
 
         http
                 .authorizeHttpRequests(auth -> auth
+                        // Actions Actuator (refresh du Config Server, niveau des logs) : réservées à l'administrateur
+                        .requestMatchers(HttpMethod.POST, "/actuator/**").hasRole("ADMIN")
                         .requestMatchers(PUBLIC).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/orders", "/api/orders/stats", "/api/payments",
                                 "/api/payments/*", "/api/invoices", "/api/invoices/number/**",

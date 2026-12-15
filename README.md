@@ -83,6 +83,7 @@ learnhub-4ssa13-g5/
 ├── Backend/
 │   ├── api-gateway/               # Point d'accès unique, Swagger unifié, load balancing, circuit breaker (:8080)
 │   ├── eureka-server/             # Découverte de services, 2 instances répliquées (:8761 / :8762)
+│   ├── config-server/             # Configuration centralisée, Spring Cloud Config en mode native (:8888)
 │   ├── identity-service/          # Service commun d'authentification et utilisateurs (:8081)
 │   ├── course-service/            # Microservice Catalogue et cours (:8082)
 │   ├── learning-journey-service/  # Microservice Inscriptions et progression (:8083)
@@ -136,11 +137,11 @@ learnhub-4ssa13-g5/
 ```bash
 docker compose up -d --build
 ```
-Front : [http://localhost:4200](http://localhost:4200) (connexion Keycloak, ex. `etudiant1` / `etudiant1`) · Gateway : [http://localhost:8080](http://localhost:8080) · Eureka : [http://localhost:8761](http://localhost:8761) · Keycloak : [http://localhost:8180](http://localhost:8180). Détails dans les sections [Docker](#-docker--images-docker-hub-docker-compose-et-front) et [Keycloak](#-sécurité-keycloak--jetons-jwt-rôles-et-propagation).
+Front : [http://localhost:4200](http://localhost:4200) (connexion Keycloak, ex. `etudiant1` / `etudiant1`) · Gateway : [http://localhost:8080](http://localhost:8080) · Eureka : [http://localhost:8761](http://localhost:8761) · Config Server : [http://localhost:8888](http://localhost:8888/marketplace-service/default) · Keycloak : [http://localhost:8180](http://localhost:8180). Détails dans les sections [Docker](#-docker--images-docker-hub-docker-compose-et-front), [Config Server](#️-config-server--configuration-centralisée) et [Keycloak](#-sécurité-keycloak--jetons-jwt-rôles-et-propagation).
 
 ### 2. Sans Docker (développement)
 ```powershell
-Backend\start-all.ps1 -Mode integration    # 2 Eureka, 2 course, 2 journey, 2 marketplace, Gateway
+Backend\start-all.ps1 -Mode integration    # 2 Eureka, Config Server, 2 course, 2 journey, 2 marketplace, Gateway
 cd Frontend\learnhub-client; npm install; npm start   # front sur http://localhost:4200 (proxy /api -> 8080)
 ```
 
@@ -188,7 +189,7 @@ Pour tester l'intégration : créer un cours dans course-service (Swagger : http
 
 ### Endpoints Actuator exposés
 
-`health`, `info`, `metrics`, `env`, `beans`, `mappings`, `loggers`, `configprops`, `threaddump` (sur `/actuator/...`).
+`health`, `info`, `metrics`, `env`, `beans`, `mappings`, `loggers`, `configprops`, `threaddump`, `refresh` (sur `/actuator/...`). Les actions en `POST` (`refresh`, `loggers`) exigent un jeton Keycloak ADMIN.
 
 | Endpoint | Capture |
 |---|---|
@@ -340,6 +341,7 @@ Note : learning-journey identifie les étudiants par un **id numérique**. Le ma
 | Image | Dockerfile | Contenu |
 |---|---|---|
 | `dybala10/learnhub-eureka-server` | [Backend/eureka-server/Dockerfile](Backend/eureka-server/Dockerfile) | Annuaire Eureka (2 conteneurs répliqués) |
+| `dybala10/learnhub-config-server` | [Backend/config-server/Dockerfile](Backend/config-server/Dockerfile) | Configuration centralisée (Spring Cloud Config) |
 | `dybala10/learnhub-api-gateway` | [Backend/api-gateway/Dockerfile](Backend/api-gateway/Dockerfile) | Point d'accès unique, load balancing, circuit breaker |
 | `dybala10/learnhub-course-service` | [Backend/course-service/Dockerfile](Backend/course-service/Dockerfile) | Catalogue (Nawres) |
 | `dybala10/learnhub-learning-journey-service` | [Backend/learning-journey-service/Dockerfile](Backend/learning-journey-service/Dockerfile) | Parcours (Aziz) |
@@ -348,7 +350,7 @@ Note : learning-journey identifie les étudiants par un **id numérique**. Le ma
 
 Chaque Dockerfile Java est **multi-étapes** : Maven compile le JAR (cache Maven partagé grâce à BuildKit), puis seule une JRE 17 Alpine l'exécute. L'image tourne avec un utilisateur non-root, écrit ses journaux dans `/app/logs` (volume) et déclare un `HEALTHCHECK` sur `/actuator/health`.
 
-Publication : `docker login -u dybala10`, puis [docker-push.ps1](docker-push.ps1) (build, puis push de chaque image avec sa version et `latest`). Versions : `1.0.0` = conteneurisation ; `1.1.0` = sécurité Keycloak (api-gateway, marketplace-service, frontend).
+Publication : `docker login -u dybala10`, puis [docker-push.ps1](docker-push.ps1) (build, puis push de chaque image avec sa version et `latest`). Versions : `1.0.0` = conteneurisation ; `1.1.0` = sécurité Keycloak (api-gateway, marketplace-service, frontend) ; `1.2.0` = Config Server (api-gateway, marketplace-service ; `config-server` en `1.0.0`).
 
 ### docker compose ([docker-compose.yml](docker-compose.yml))
 
@@ -370,6 +372,7 @@ Seuls ces ports sont publiés sur la machine ; les microservices ne sont joignab
 | http://localhost:4200 | Front |
 | http://localhost:8080 | API Gateway (Swagger unifié : `/swagger-ui.html`) |
 | http://localhost:8761 · http://localhost:8762 | Eureka 1 et 2 |
+| http://localhost:8888 | Config Server (ex. `/marketplace-service/default`) |
 | http://localhost:15673 | RabbitMQ (guest / guest) : 15672 et 5672 restent au RabbitMQ installé sous Windows |
 | http://localhost:8025 | Mailpit (factures envoyées par e-mail) |
 | http://localhost:8180 | Keycloak (console : admin / admin, realm `learnhub`) |
@@ -412,6 +415,49 @@ Application Angular 18 (composants standalone, signals). Elle n'appelle **que la
 | Load balancing | N requêtes vers un service, répartition par instance (`X-Served-By`) |
 
 ---
+
+## ⚙️ Config Server : configuration centralisée
+
+Le **Config Server** ([Backend/config-server](Backend/config-server), port **8888**, Spring Cloud Config en mode *native*) sert la configuration de **marketplace-service** et de l'**API Gateway**. Il s'enregistre dans Eureka (`CONFIG-SERVER`).
+
+![Config Server](Documentation/Captures/config-server.png)
+
+### 1. Fichiers servis ([config-repo](Backend/config-server/src/main/resources/config-repo))
+
+| Fichier | Lu par | Contenu |
+|---|---|---|
+| [application.yml](Backend/config-server/src/main/resources/config-repo/application.yml) | tous les clients | Signal de vie Eureka, `info.config.*` (preuve dans `/actuator/info`) |
+| [marketplace-service.yml](Backend/config-server/src/main/resources/config-repo/marketplace-service.yml) | marketplace-service | **Paramètres métier** : devise, politique de remboursement, part formateur, délai d'expiration des commandes, expéditeur des factures, niveaux de logs |
+| [api-gateway.yml](Backend/config-server/src/main/resources/config-repo/api-gateway.yml) | api-gateway | Délais d'appel vers les microservices (`httpclient`), niveau de logs |
+
+Ces paramètres ne sont plus dans l'`application.yml` des services. Chaque client déclare seulement :
+
+```yaml
+spring:
+  config:
+    import: "optional:configserver:${CONFIG_SERVER_URL:http://localhost:8888}"   # Docker : http://config-server:8888
+```
+
+`optional:` : si le Config Server est éteint, le service démarre quand même avec les valeurs par défaut du code (`@Value("${marketplace.refund.window-days:14}")`). Dans docker compose, le marketplace et la Gateway attendent que le Config Server soit *healthy*.
+
+### 2. Changer un paramètre sans redémarrer
+
+`RefundPolicyService` est en `@RefreshScope`. Dans Docker, le dossier `config-repo` du projet est monté dans le conteneur : on modifie le fichier, puis on demande à chaque instance de relire sa configuration. `POST /actuator/refresh` (comme tout `POST /actuator/**`) exige un jeton **ADMIN** : 401 sans jeton, 403 avec un jeton STUDENT.
+
+```powershell
+# 1. Dans config-repo/marketplace-service.yml : window-days: 14  ->  7
+# 2. Relire la configuration sur les 2 instances (jeton ADMIN)
+$admin = (Invoke-RestMethod -Method Post http://localhost:8180/realms/learnhub/protocol/openid-connect/token `
+  -Body @{ grant_type='password'; client_id='learnhub-front'; username='admin'; password='admin' }).access_token
+foreach ($c in 'learnhub-marketplace-1','learnhub-marketplace-2') {
+  docker exec $c wget -qO- --post-data= --header=Content-Type:application/json "--header=Authorization: Bearer $admin" http://localhost:8085/actuator/refresh
+}   # réponse : ["marketplace.refund.window-days"]
+# 3. GET /api/orders/{id}/refund-quote renvoie refundWindowDays = 7
+```
+
+Résultat mesuré : 14 jours avant, toujours 14 après la seule modification du fichier, **7 sur les deux instances après le refresh**, sans redémarrage.
+
+Postman ([LearnHub-Gateway](Backend/api-gateway/postman/LearnHub-Gateway.postman_collection.json)) : dossier **8. Config Server** → 11/11 (santé, configuration servie au marketplace et à la Gateway, `info.config` chargé par la Gateway).
 
 ## 🔐 Sécurité Keycloak : jetons JWT, rôles et propagation
 

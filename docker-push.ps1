@@ -8,6 +8,7 @@
 #  chaque image est poussée avec sa version et avec le tag latest.
 #    1.0.0 : conteneurisation (Homework s8)
 #    1.1.0 : sécurité Keycloak (api-gateway, marketplace-service, frontend)
+#    1.2.0 : Config Server (api-gateway, marketplace-service) ; config-server en 1.0.0
 # =====================================================================
 param(
     [string]$Account = 'dybala10'

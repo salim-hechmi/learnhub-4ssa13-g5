@@ -48,6 +48,10 @@
     {
       "key": "adminToken",
       "value": ""
+    },
+    {
+      "key": "configServerUrl",
+      "value": "http://localhost:8888"
     }
   ],
   "item": [
@@ -2276,6 +2280,144 @@
                 "stats"
               ]
             }
+          }
+        }
+      ]
+    },
+    {
+      "name": "8. Config Server (configuration centralisée)",
+      "description": "Le Config Server (port 8888, mode native) sert config-repo/application.yml (commun) et config-repo/<service>.yml. marketplace-service et la Gateway les lisent au démarrage (spring.config.import). Changer une valeur à chaud : modifier marketplace-service.yml puis POST /actuator/refresh sur chaque instance du marketplace avec un jeton ADMIN (voir README).",
+      "item": [
+        {
+          "name": "Config Server UP",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('UP', () => pm.expect(pm.response.json().status).to.eql('UP'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{configServerUrl}}/actuator/health",
+              "host": [
+                "{{configServerUrl}}"
+              ],
+              "path": [
+                "actuator",
+                "health"
+              ]
+            },
+            "description": "Santé du Config Server."
+          }
+        },
+        {
+          "name": "Configuration servie à marketplace-service",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const sources = pm.response.json().propertySources;",
+                  "pm.test('marketplace-service.yml puis application.yml', () => {",
+                  "  pm.expect(sources[0].name).to.include('marketplace-service.yml');",
+                  "  pm.expect(sources.map(s => s.name).join(' ')).to.include('application.yml');",
+                  "});",
+                  "pm.test('Politique de remboursement : 14 jours', () => pm.expect(sources[0].source['marketplace.refund.window-days']).to.eql(14));",
+                  "pm.test('Devise TND', () => pm.expect(sources[0].source['marketplace.currency']).to.eql('TND'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{configServerUrl}}/marketplace-service/default",
+              "host": [
+                "{{configServerUrl}}"
+              ],
+              "path": [
+                "marketplace-service",
+                "default"
+              ]
+            },
+            "description": "Fichiers fusionnés pour marketplace-service : son fichier puis le fichier commun."
+          }
+        },
+        {
+          "name": "Configuration servie à api-gateway",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const src = pm.response.json().propertySources[0];",
+                  "pm.test('api-gateway.yml', () => pm.expect(src.name).to.include('api-gateway.yml'));",
+                  "pm.test('response-timeout 5s', () => pm.expect(src.source['spring.cloud.gateway.httpclient.response-timeout']).to.eql('5s'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{configServerUrl}}/api-gateway/default",
+              "host": [
+                "{{configServerUrl}}"
+              ],
+              "path": [
+                "api-gateway",
+                "default"
+              ]
+            },
+            "description": "Délais httpclient de la Gateway."
+          }
+        },
+        {
+          "name": "La Gateway a chargé sa configuration",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const cfg = pm.response.json().config || {};",
+                  "pm.test('info.config venant du Config Server', () => {",
+                  "  pm.expect(cfg['shared-file']).to.eql('config-repo/application.yml');",
+                  "  pm.expect(cfg['service-file']).to.eql('config-repo/api-gateway.yml');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/actuator/info",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "actuator",
+                "info"
+              ]
+            },
+            "description": "Les clés info.config.* n'existent que dans config-repo : leur présence prouve que la Gateway a lu le Config Server."
           }
         }
       ]

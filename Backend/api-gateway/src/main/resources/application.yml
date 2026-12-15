@@ -11,6 +11,12 @@ spring:
   application:
     name: api-gateway
 
+  # ---------- Config Server (Backend/config-server, port 8888) ----------
+  # Fournit config-repo/application.yml (commun) et config-repo/api-gateway.yml (délais, logs).
+  # "optional:" : la Gateway démarre aussi sans lui (valeurs par défaut de Spring Cloud Gateway).
+  config:
+    import: "optional:configserver:${CONFIG_SERVER_URL:http://localhost:8888}"
+
   # ---------- Keycloak : validation des jetons JWT (resource server OAuth2) ----------
   # issuer-uri  : valeur attendue du claim iss (adresse publique de Keycloak, http://localhost:8180)
   # jwk-set-uri : clés publiques de signature, lues directement (dans Docker : http://keycloak:8080/...)
@@ -25,10 +31,7 @@ spring:
 
   cloud:
     gateway:
-      # Délais vers les microservices : au-delà, le circuit breaker considère l'appel en échec
-      httpclient:
-        connect-timeout: 2000
-        response-timeout: 5s
+      # Délais vers les microservices (httpclient) : servis par le Config Server (config-repo/api-gateway.yml)
 
       # CORS centralisé : le frontend Angular appelle la Gateway, jamais les services directement
       globalcors:
@@ -228,6 +231,8 @@ management:
   health:
     circuitbreakers:
       enabled: true
+    config:
+      enabled: false   # le Config Server n'est lu qu'au démarrage : son arrêt ne rend pas la Gateway DOWN
   info:
     env:
       enabled: true
@@ -236,9 +241,7 @@ info:
   app:
     name: api-gateway
     description: Point d'accès unique de LearnHub (routage, Swagger unifié, load balancing, circuit breaker)
-    version: 1.0.0
+    version: 1.2.0
     team: 4SSA13 - Groupe G5 - ESPRIT
 
-logging:
-  level:
-    org.springframework.cloud.gateway: INFO
+# Niveau des logs : servi par le Config Server (config-repo/api-gateway.yml)

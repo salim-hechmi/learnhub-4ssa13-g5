@@ -8,13 +8,14 @@
 #    Front Angular ............ http://localhost:4200   (appelle les API uniquement via la Gateway)
 #    API Gateway .............. http://localhost:8080   (Swagger unifié : /swagger-ui.html)
 #    Eureka (2 instances) ..... http://localhost:8761 , http://localhost:8762
+#    Config Server ............ http://localhost:8888   (ex. /marketplace-service/default)
 #    RabbitMQ (gestion) ....... http://localhost:15673  (guest / guest)
 #    Mailpit (e-mails) ........ http://localhost:8025
 #    Keycloak ................. http://localhost:8180   (console : admin / admin ; realm learnhub)
 #
 #  Ordre de démarrage garanti par depends_on + healthcheck :
 #    1. bases MySQL, RabbitMQ, Mailpit, Keycloak (import du realm learnhub)
-#    2. Eureka 1 et 2 (répliqués entre eux)
+#    2. Eureka 1 et 2 (répliqués entre eux), Config Server
 #    3. course-service, learning-journey-service, marketplace-service (instance 1 puis instance 2)
 #    4. API Gateway (exige un jeton Keycloak valide pour toute route /api/**)
 #    5. Front
@@ -26,6 +27,10 @@
 #  Émetteur des jetons (claim iss) : http://localhost:8180/realms/learnhub, quel que soit le chemin
 #  par lequel le jeton est demandé (KC_HOSTNAME_URL). Les services lisent les clés publiques
 #  dans le réseau Docker (http://keycloak:8080/.../certs) : aucune modification du fichier hosts.
+#
+#  Configuration centralisée (Config Server, mode native) : marketplace-service et la Gateway lisent
+#  leurs paramètres dans Backend/config-server/src/main/resources/config-repo/, dossier monté dans le
+#  conteneur. Modifier un fichier puis POST /actuator/refresh (jeton ADMIN) sur le marketplace suffit.
 # =====================================================================
 
 name: learnhub
@@ -44,6 +49,10 @@ x-java-opts: &java-opts
 x-keycloak-env: &keycloak-env
   KEYCLOAK_ISSUER: http://localhost:8180/realms/learnhub
   KEYCLOAK_JWKS: http://keycloak:8080/realms/learnhub/protocol/openid-connect/certs
+
+# Configuration centralisée (marketplace-service + Gateway)
+x-config-env: &config-env
+  CONFIG_SERVER_URL: http://config-server:8888
 
 x-spring-service: &spring-service
   <<: *java-limits
@@ -212,6 +221,27 @@ services:
     depends_on:
       eureka1: { condition: service_started }
 
+  # Config Server : sert config-repo/application.yml (commun) et config-repo/<service>.yml
+  config-server:
+    image: dybala10/learnhub-config-server:1.0.0
+    build: ./Backend/config-server
+    container_name: learnhub-config-server
+    restart: unless-stopped
+    mem_limit: 300m
+    networks: [learnhub-net]
+    environment:
+      <<: *java-opts
+      EUREKA_URL: http://eureka1:8761/eureka/,http://eureka2:8762/eureka/
+      # Dossier monté ci-dessous : une modification est servie sans reconstruire l'image
+      CONFIG_REPO_LOCATION: file:/config-repo/
+    ports:
+      - "8888:8888"
+    volumes:
+      - ./Backend/config-server/src/main/resources/config-repo:/config-repo:ro
+      - config-server-logs:/app/logs
+    depends_on:
+      eureka1: { condition: service_started }
+
   # ------------------------------------------------------------------
   #  3. Microservices (2 instances chacun). L'instance 2 attend l'instance 1 :
   #     la 1re crée les tables (ddl-auto) et les données de démo, sans course entre les deux.
@@ -286,11 +316,11 @@ services:
   # et échange avec RabbitMQ (course.published, expiration des commandes, e-mails de facture)
   marketplace-service-1:
     <<: *spring-service
-    image: dybala10/learnhub-marketplace-service:1.1.0
+    image: dybala10/learnhub-marketplace-service:1.2.0
     build: ./Backend/marketplace-service
     container_name: learnhub-marketplace-1
     environment: &marketplace-env
-      <<: [*spring-env, *keycloak-env]
+      <<: [*spring-env, *keycloak-env, *config-env]
       SPRING_PROFILES_ACTIVE: integration
       EUREKA_INSTANCE_INSTANCEID: marketplace-service:marketplace-1
       INSTANCE_WEIGHT: 3
@@ -306,12 +336,13 @@ services:
       rabbitmq: *healthy
       mailpit: *healthy
       keycloak: *healthy
+      config-server: *healthy
       course-service-1: *healthy
       learning-journey-service-1: *healthy
 
   marketplace-service-2:
     <<: *spring-service
-    image: dybala10/learnhub-marketplace-service:1.1.0
+    image: dybala10/learnhub-marketplace-service:1.2.0
     container_name: learnhub-marketplace-2
     environment:
       <<: *marketplace-env
@@ -327,11 +358,11 @@ services:
   # ------------------------------------------------------------------
   api-gateway:
     <<: *spring-service
-    image: dybala10/learnhub-api-gateway:1.1.0
+    image: dybala10/learnhub-api-gateway:1.2.0
     build: ./Backend/api-gateway
     container_name: learnhub-gateway
     environment:
-      <<: [*spring-env, *keycloak-env]
+      <<: [*spring-env, *keycloak-env, *config-env]
       FRONT_ORIGINS: http://localhost:4200
     ports:
       - "8080:8080"
@@ -339,6 +370,7 @@ services:
       - gateway-logs:/app/logs
     depends_on:
       keycloak: *healthy
+      config-server: *healthy
       eureka1: *healthy
       eureka2: *healthy
       course-service-1: *healthy
@@ -380,6 +412,7 @@ volumes:
   keycloak-data:
   eureka1-logs:
   eureka2-logs:
+  config-server-logs:
   course1-logs:
   course2-logs:
   journey1-logs:
