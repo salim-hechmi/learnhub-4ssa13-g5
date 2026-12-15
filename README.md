@@ -374,11 +374,28 @@ Seuls ces ports sont publiés sur la machine ; les microservices ne sont joignab
 | http://localhost:8025 | Mailpit (factures envoyées par e-mail) |
 
 ```bash
-docker compose up -d --build     # construire et lancer (environ 3 Go de RAM)
+docker compose up -d --build     # construire et lancer (environ 2,7 Go de RAM)
 docker compose ps                # état et santé des 15 conteneurs
 docker compose logs -f marketplace-service-1
 docker compose down              # arrêter (les volumes, donc les données, sont conservés)
 ```
+
+### Captures (pile Docker)
+
+| 15 conteneurs « healthy », images Docker Hub, 15 volumes | Eureka 1 : 2 instances par microservice, réplique eureka2 |
+|---|---|
+| ![docker compose ps](Documentation/Captures/docker-compose-ps.png) | ![Eureka](Documentation/Captures/docker-eureka-8761.png) |
+
+| RabbitMQ (conteneur) : files, 2 consommateurs, DLQ | Front : load balancing Weighted 3:1 mesuré (X-Served-By) |
+|---|---|
+| ![RabbitMQ](Documentation/Captures/docker-rabbitmq.png) | ![Load balancing](Documentation/Captures/docker-front-load-balancing.png) |
+
+| Front : accueil, chaque service vérifié via la Gateway | Front : bibliothèque (marketplace + course + learning-journey) |
+|---|---|
+| ![Accueil](Documentation/Captures/docker-front-accueil.png) | ![Bibliothèque](Documentation/Captures/docker-front-bibliotheque.png) |
+
+Tests sur la pile Docker : Postman dossier 5 → **37/37**, dossier 6 (expiration 2 min plus tard) → **3/3**.
+Après un redémarrage complet de Docker, attendre environ une minute : les caches Eureka des services se mettent à jour avec les nouvelles adresses des conteneurs.
 
 ### Front ([Frontend/learnhub-client](Frontend/learnhub-client))
 

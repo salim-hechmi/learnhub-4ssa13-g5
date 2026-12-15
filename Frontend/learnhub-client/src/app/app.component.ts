@@ -20,8 +20,8 @@ import { ToastService } from './features/marketplace/services/toast.service';
       </nav>
       <label class="lh-who">
         <span class="mk-muted">Profil</span>
-        <select class="mk-input" [value]="identity.current().key" (change)="identity.use($any($event.target).value)">
-          @for (i of identities; track i.key) { <option [value]="i.key">{{ i.label }}</option> }
+        <select class="mk-input" (change)="identity.use($any($event.target).value)">
+          @for (i of identities; track i.key) { <option [value]="i.key" [selected]="i.key === identity.current().key">{{ i.label }}</option> }
         </select>
       </label>
     </header>
