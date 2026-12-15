@@ -19,6 +19,7 @@ LABEL org.opencontainers.image.title="learnhub-frontend" \
       org.opencontainers.image.description="LearnHub - front Angular, appelle les API via la Gateway" \
       org.opencontainers.image.vendor="ESPRIT 4SSA13 - Groupe G5"
 ENV GATEWAY_URL=http://api-gateway:8080
+ENV KEYCLOAK_URL=http://keycloak:8080
 # Le modèle est complété au démarrage (envsubst de l'image nginx) avec GATEWAY_URL
 COPY nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist/learnhub-client/browser /usr/share/nginx/html

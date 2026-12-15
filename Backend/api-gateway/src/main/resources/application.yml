@@ -11,6 +11,18 @@ spring:
   application:
     name: api-gateway
 
+  # ---------- Keycloak : validation des jetons JWT (resource server OAuth2) ----------
+  # issuer-uri  : valeur attendue du claim iss (adresse publique de Keycloak, http://localhost:8180)
+  # jwk-set-uri : clés publiques de signature, lues directement (dans Docker : http://keycloak:8080/...)
+  # Avec les deux propriétés, Spring ne fait pas de découverte OIDC au démarrage : il contrôle iss
+  # et la signature, sans dépendre du nom d'hôte utilisé pour obtenir le jeton.
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/learnhub}
+          jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8180/realms/learnhub/protocol/openid-connect/certs}
+
   cloud:
     gateway:
       # Délais vers les microservices : au-delà, le circuit breaker considère l'appel en échec
@@ -25,7 +37,7 @@ spring:
             allowed-origins: "${FRONT_ORIGINS:http://localhost:4200}"
             allowed-methods: "*"
             allowed-headers: "*"
-            exposed-headers: "Location,X-Served-By"
+            exposed-headers: "Location,X-Served-By,WWW-Authenticate"
 
       routes:
         # ---------------- Selim Hechmi : marketplace-service ----------------

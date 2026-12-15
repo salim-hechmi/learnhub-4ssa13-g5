@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { IDENTITIES, IdentityService } from './core/identity';
+import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { DEMO_ACCOUNTS, IdentityService, errorMessage } from './core/identity';
 import { ApiTraceService } from './features/marketplace/services/api-trace';
 import { ToastService } from './features/marketplace/services/toast.service';
 
@@ -13,17 +13,25 @@ import { ToastService } from './features/marketplace/services/toast.service';
   <div class="mk">
     <header class="mk-panel lh-top">
       <a routerLink="/" class="lh-brand"><span class="lh-logo">L</span> LearnHub <small>via API Gateway</small></a>
+      @if (identity.loggedIn()) {
       <nav class="lh-nav">
         @for (l of links; track l.path) {
           <a [routerLink]="l.path" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: l.path === '/' }">{{ l.label }}</a>
         }
       </nav>
-      <label class="lh-who">
-        <span class="mk-muted">Profil</span>
-        <select class="mk-input" (change)="identity.use($any($event.target).value)">
-          @for (i of identities; track i.key) { <option [value]="i.key" [selected]="i.key === identity.current().key">{{ i.label }}</option> }
-        </select>
-      </label>
+      }
+      @if (identity.loggedIn()) {
+        <label class="lh-who" title="Jeton Keycloak : changer de compte de démonstration">
+          <span class="lh-kc">Keycloak</span>
+          <select class="mk-input" (change)="switchTo($any($event.target).value)">
+            @for (a of accounts; track a.username) {
+              <option [value]="a.username" [selected]="a.username === identity.current().key">{{ a.username }}</option>
+            }
+          </select>
+          <span class="lh-role">{{ identity.current().roles }}</span>
+          <button class="mk-btn ghost sm" type="button" (click)="logout()">Déconnexion</button>
+        </label>
+      }
     </header>
 
     <router-outlet />
@@ -47,7 +55,8 @@ import { ToastService } from './features/marketplace/services/toast.service';
 })
 export class AppComponent {
   readonly identity = inject(IdentityService);
-  readonly identities = IDENTITIES;
+  readonly accounts = DEMO_ACCOUNTS;
+  private readonly router = inject(Router);
   readonly trace = inject(ApiTraceService).last;
   readonly toast = inject(ToastService);
 
@@ -59,6 +68,20 @@ export class AppComponent {
     { path: '/marketplace', label: 'Back office' },
     { path: '/load-balancing', label: 'Load balancing' }
   ];
+
+  async switchTo(username: string): Promise<void> {
+    try {
+      const who = await this.identity.use(username);
+      this.toast.success('Connecté via Keycloak', `${who.label} · rôle ${who.roles}`);
+    } catch (e) {
+      this.toast.error('Connexion refusée', errorMessage(e));
+    }
+  }
+
+  logout(): void {
+    this.identity.logout();
+    this.router.navigate(['/login']);
+  }
 
   statusColor(status: number): string | null {
     if (status && status < 300) return null;

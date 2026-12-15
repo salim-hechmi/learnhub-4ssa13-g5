@@ -38,6 +38,12 @@
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
 
+        <!-- Keycloak : le service valide lui-même les jetons JWT (resource server OAuth2) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+        </dependency>
+
         <!-- Persistance MySQL (db_marketplace) -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

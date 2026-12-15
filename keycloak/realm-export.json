@@ -1,0 +1,188 @@
+{
+  "realm": "learnhub",
+  "displayName": "LearnHub",
+  "enabled": true,
+  "sslRequired": "none",
+  "accessTokenLifespan": 3600,
+  "ssoSessionIdleTimeout": 36000,
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "roles": {
+    "realm": [
+      {
+        "name": "STUDENT",
+        "description": "Étudiant : catalogue, achats, parcours"
+      },
+      {
+        "name": "INSTRUCTOR",
+        "description": "Formateur : création et publication de cours, rapport de ventes"
+      },
+      {
+        "name": "ADMIN",
+        "description": "Administrateur : back office marketplace, statistiques, remboursements"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "learnhub-front",
+      "name": "LearnHub (front Angular, Postman, curl)",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "redirectUris": [
+        "*"
+      ],
+      "webOrigins": [
+        "*"
+      ],
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "name": "learnhub_user_id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "learnhub_user_id",
+            "claim.name": "learnhub_user_id",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "student_id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "student_id",
+            "claim.name": "student_id",
+            "jsonType.label": "long",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "etudiant1",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Étudiant",
+      "lastName": "Un",
+      "email": "etudiant1@learnhub.tn",
+      "attributes": {
+        "learnhub_user_id": [
+          "1"
+        ],
+        "student_id": [
+          "1"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "etudiant1",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "STUDENT"
+      ]
+    },
+    {
+      "username": "etudiant2",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Étudiant",
+      "lastName": "Deux",
+      "email": "etudiant2@learnhub.tn",
+      "attributes": {
+        "learnhub_user_id": [
+          "2"
+        ],
+        "student_id": [
+          "2"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "etudiant2",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "STUDENT"
+      ]
+    },
+    {
+      "username": "formateur",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Formateur",
+      "lastName": "Démo",
+      "email": "formateur@learnhub.tn",
+      "attributes": {
+        "learnhub_user_id": [
+          "instructor-001"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "formateur",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "INSTRUCTOR"
+      ]
+    },
+    {
+      "username": "admin",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Admin",
+      "lastName": "LearnHub",
+      "email": "admin@learnhub.tn",
+      "attributes": {
+        "learnhub_user_id": [
+          "admin-0000-4000-8000-000000000099"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "admin",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "ADMIN"
+      ]
+    }
+  ],
+  "components": {
+    "org.keycloak.userprofile.UserProfileProvider": [
+      {
+        "providerId": "declarative-user-profile",
+        "subComponents": {},
+        "config": {
+          "kc.user.profile.config": [
+            "{\"attributes\":[{\"name\":\"username\",\"displayName\":\"${username}\",\"validations\":{\"length\":{\"min\":3,\"max\":255},\"username-prohibited-characters\":{},\"up-username-not-idn-homograph\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"email\",\"displayName\":\"${email}\",\"validations\":{\"email\":{},\"length\":{\"max\":255}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"firstName\",\"displayName\":\"${firstName}\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"lastName\",\"displayName\":\"${lastName}\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"learnhub_user_id\",\"displayName\":\"Identifiant LearnHub\",\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"multivalued\":false},{\"name\":\"student_id\",\"displayName\":\"Identifiant étudiant (learning-journey)\",\"validations\":{\"integer\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"multivalued\":false}],\"groups\":[{\"name\":\"user-metadata\",\"displayHeader\":\"User metadata\",\"displayDescription\":\"Attributes, which refer to user metadata\"}]}"
+          ]
+        }
+      }
+    ]
+  }
+}

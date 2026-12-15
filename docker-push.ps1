@@ -2,30 +2,32 @@
 #  Construit les images LearnHub et les pousse sur Docker Hub (compte dybala10)
 #
 #  Prérequis : Docker Desktop démarré, puis UNE fois :   docker login -u dybala10
-#  Usage     : .\docker-push.ps1                 (version 1.0.0 + latest)
-#              .\docker-push.ps1 -Version 1.1.0
+#  Usage     : .\docker-push.ps1
+#
+#  Les images et leurs versions sont lues dans docker-compose.yml (ex. learnhub-api-gateway:1.1.0) :
+#  chaque image est poussée avec sa version et avec le tag latest.
+#    1.0.0 : conteneurisation (Homework s8)
+#    1.1.0 : sécurité Keycloak (api-gateway, marketplace-service, frontend)
 # =====================================================================
 param(
-    [string]$Account = 'dybala10',
-    [string]$Version = '1.0.0'
+    [string]$Account = 'dybala10'
 )
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
-
-$images = 'eureka-server', 'api-gateway', 'course-service', 'learning-journey-service', 'marketplace-service', 'frontend'
 
 Write-Host "Construction des images (docker compose build)..."
 docker compose build
 if ($LASTEXITCODE -ne 0) { throw "Échec du build" }
 
-foreach ($name in $images) {
-    $image = "$Account/learnhub-$name"
-    if ($Version -ne '1.0.0') { docker tag "${image}:1.0.0" "${image}:$Version" }
-    docker tag "${image}:1.0.0" "${image}:latest"
-    foreach ($tag in @($Version, 'latest')) {
-        Write-Host "-> push ${image}:$tag"
-        docker push "${image}:$tag"
-        if ($LASTEXITCODE -ne 0) { throw "Échec du push de ${image}:$tag (as-tu fait 'docker login -u $Account' ?)" }
+$images = docker compose config --images | Where-Object { $_ -like "$Account/learnhub-*" } | Sort-Object -Unique
+
+foreach ($image in $images) {
+    $repo = $image.Split(':')[0]
+    docker tag $image "${repo}:latest"
+    foreach ($ref in @($image, "${repo}:latest")) {
+        Write-Host "-> push $ref"
+        docker push $ref
+        if ($LASTEXITCODE -ne 0) { throw "Échec du push de $ref (as-tu fait 'docker login -u $Account' ?)" }
     }
 }
 

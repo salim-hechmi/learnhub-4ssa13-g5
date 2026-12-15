@@ -68,6 +68,11 @@
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "X-Fresh-Student",
+                "value": "1",
+                "description": "Le script de la requête crée l'étudiant dans Keycloak et pose son jeton"
               }
             ],
             "url": {
@@ -97,9 +102,44 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// Nouvel étudiant à chaque run -> scénario rejouable sans conflit \"déjà acheté\"",
-                  "pm.collectionVariables.set(\"studentId\", \"postman-\" + pm.variables.replaceIn(\"{{$guid}}\"));",
-                  "console.log(\"Étudiant de test : \" + pm.collectionVariables.get(\"studentId\"));"
+                  "// Nouvel étudiant à chaque run -> scénario rejouable sans conflit \"déjà acheté\".",
+                  "// Avec Keycloak, l'identité vient du jeton : l'étudiant est donc créé dans Keycloak (API d'administration,",
+                  "// compte admin du realm master), avec l'attribut learnhub_user_id = postman-<guid> et le rôle STUDENT,",
+                  "// puis on demande son jeton. Mot de passe = identifiant.",
+                  "const id = \"postman-\" + pm.variables.replaceIn(\"{{$guid}}\");",
+                  "pm.collectionVariables.set(\"studentId\", id);",
+                  "console.log(\"Étudiant de test : \" + id);",
+                  "const kc = pm.variables.get(\"keycloakUrl\") || \"http://localhost:8180\";",
+                  "const form = (fields) => ({ mode: \"urlencoded\", urlencoded: Object.entries(fields).map(([key, value]) => ({ key, value })) });",
+                  "const json = (body) => ({ mode: \"raw\", raw: JSON.stringify(body) });",
+                  "pm.sendRequest({ url: kc + \"/realms/master/protocol/openid-connect/token\", method: \"POST\",",
+                  "  body: form({ grant_type: \"password\", client_id: \"admin-cli\", username: \"admin\", password: pm.variables.get(\"keycloakAdminPassword\") || \"admin\" })",
+                  "}, (e1, r1) => {",
+                  "  if (e1 || r1.code !== 200) { console.error(\"Keycloak : connexion admin refusée\", e1 || r1.text()); return; }",
+                  "  const admin = { key: \"Authorization\", value: \"Bearer \" + r1.json().access_token };",
+                  "  const ct = { key: \"Content-Type\", value: \"application/json\" };",
+                  "  pm.sendRequest({ url: kc + \"/admin/realms/learnhub/users\", method: \"POST\", header: [admin, ct],",
+                  "    body: json({ username: id, enabled: true, emailVerified: true, firstName: \"Postman\", lastName: \"Test\",",
+                  "      email: id + \"@postman.learnhub.tn\", attributes: { learnhub_user_id: [id] },",
+                  "      credentials: [{ type: \"password\", value: id, temporary: false }] })",
+                  "  }, (e2, r2) => {",
+                  "    if (e2 || r2.code !== 201) { console.error(\"Keycloak : création de l'étudiant impossible\", e2 || r2.text()); return; }",
+                  "    const userUrl = r2.headers.get(\"Location\");",
+                  "    pm.sendRequest({ url: kc + \"/admin/realms/learnhub/roles/STUDENT\", method: \"GET\", header: [admin] }, (e3, r3) => {",
+                  "      pm.sendRequest({ url: userUrl + \"/role-mappings/realm\", method: \"POST\", header: [admin, ct], body: json([r3.json()]) }, () => {",
+                  "        pm.sendRequest({ url: kc + \"/realms/learnhub/protocol/openid-connect/token\", method: \"POST\",",
+                  "          body: form({ grant_type: \"password\", client_id: \"learnhub-front\", username: id, password: id })",
+                  "        }, (e5, r5) => {",
+                  "          if (e5 || r5.code !== 200) { console.error(\"Keycloak : jeton refusé pour \" + id, e5 || r5.text()); return; }",
+                  "          const token = r5.json();",
+                  "          pm.collectionVariables.set(\"kc_token_\" + id, token.access_token);",
+                  "          pm.collectionVariables.set(\"kc_token_\" + id + \"_exp\", String(Date.now() + token.expires_in * 1000));",
+                  "          pm.request.headers.upsert({ key: \"Authorization\", value: \"Bearer \" + token.access_token });",
+                  "        });",
+                  "      });",
+                  "    });",
+                  "  });",
+                  "});"
                 ]
               }
             },
@@ -1871,10 +1911,16 @@
           ]
         },
         {
-          "name": "401 — sans en-tête X-User-Id",
+          "name": "401 — sans jeton Keycloak",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "X-No-Token",
+                "value": "1",
+                "description": "Le script de la collection n'ajoute pas de jeton"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/orders/my",
               "host": [
@@ -2439,6 +2485,68 @@
     {
       "key": "invoiceNumber",
       "value": ""
+    },
+    {
+      "key": "keycloakUrl",
+      "value": "http://localhost:8180"
+    },
+    {
+      "key": "keycloakAdminPassword",
+      "value": "admin"
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// ===== Keycloak : jeton automatique pour chaque appel /api/** =====",
+          "// L'identité ne vient plus des en-têtes X-User-* (la Gateway et le service les ignorent) mais du jeton.",
+          "// Le compte Keycloak est choisi d'après l'ancien en-tête X-User-Id / X-User-Roles de la requête :",
+          "//   {{adminId}} -> admin | instructor-001 -> formateur | 1 -> etudiant1 | 2 ou {{studentId}} -> etudiant2",
+          "//   postman-<guid> (étudiant créé dans Keycloak par la requête 1.1) -> ce compte (mot de passe = identifiant)",
+          "//   autre identifiant (ex. « autre étudiant ») -> etudiant1.",
+          "//   Sans en-tête : formateur pour créer/modifier/publier un cours (rôle INSTRUCTOR exigé), sinon etudiant1.",
+          "// Le jeton est mis en cache par compte jusqu'à son expiration. Mot de passe = nom d'utilisateur.",
+          "if (!pm.request.url.getPath().startsWith('/api/') || pm.request.headers.has('Authorization')",
+          "    || pm.request.headers.has('X-No-Token') || pm.request.headers.has('X-Fresh-Student')) { return; }",
+          "const header = (name) => { const h = pm.request.headers.get(name); return h ? pm.variables.replaceIn(h) : null; };",
+          "const id = header('X-User-Id');",
+          "const roles = (header('X-User-Roles') || '').toUpperCase();",
+          "const known = {};",
+          "known[pm.variables.get('adminId')] = 'admin';",
+          "known['instructor-001'] = 'formateur';",
+          "known['1'] = 'etudiant1';",
+          "known['2'] = 'etudiant2';",
+          "if (pm.variables.get('studentId')) known[pm.variables.get('studentId')] = 'etudiant2'; // collection Gateway",
+          "let user = id && id.startsWith('postman-') ? id : id ? known[id] : null;",
+          "const path = pm.request.url.getPath();",
+          "const writesCourse = pm.request.method !== 'GET'",
+          "  && ['courses', 'categories', 'chapters', 'lessons'].some(p => path === '/api/' + p || path.startsWith('/api/' + p + '/'));",
+          "if (!user) user = !id && roles.includes('ADMIN') ? 'admin'",
+          "  : !id && (roles.includes('INSTRUCTOR') || writesCourse) ? 'formateur' : 'etudiant1';",
+          "const cacheKey = 'kc_token_' + user;",
+          "const cached = pm.collectionVariables.get(cacheKey);",
+          "const exp = Number(pm.collectionVariables.get(cacheKey + '_exp') || 0);",
+          "const apply = (token) => pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + token });",
+          "if (cached && exp > Date.now() + 30000) { apply(cached); return; }",
+          "pm.sendRequest({",
+          "  url: (pm.variables.get('keycloakUrl') || 'http://localhost:8180') + '/realms/learnhub/protocol/openid-connect/token',",
+          "  method: 'POST',",
+          "  header: { 'Content-Type': 'application/x-www-form-urlencoded' },",
+          "  body: { mode: 'urlencoded', urlencoded: [",
+          "    { key: 'grant_type', value: 'password' }, { key: 'client_id', value: 'learnhub-front' },",
+          "    { key: 'username', value: user }, { key: 'password', value: user }] }",
+          "}, (err, res) => {",
+          "  if (err || res.code !== 200) { console.error('Keycloak : jeton refusé pour ' + user, err || res.text()); return; }",
+          "  const body = res.json();",
+          "  pm.collectionVariables.set(cacheKey, body.access_token);",
+          "  pm.collectionVariables.set(cacheKey + '_exp', String(Date.now() + body.expires_in * 1000));",
+          "  apply(body.access_token);",
+          "});"
+        ]
+      }
     }
   ]
 }

@@ -9,6 +9,16 @@ spring:
   application:
     name: marketplace-service
 
+  # ---------- Keycloak : validation des jetons JWT (resource server OAuth2) ----------
+  # issuer-uri  : valeur attendue du claim iss (adresse publique de Keycloak)
+  # jwk-set-uri : clés publiques de Keycloak (dans Docker : http://keycloak:8080/...)
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/learnhub}
+          jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8180/realms/learnhub/protocol/openid-connect/certs}
+
   # Config Server (optionnel : le service démarre même si le Config Server est éteint)
   config:
     import: "optional:configserver:${CONFIG_SERVER_URL:http://localhost:8888}"
@@ -111,6 +121,9 @@ resilience4j:
 # ---------- Paramètres métier du Marketplace ----------
 marketplace:
   currency: TND
+  # false uniquement pour les tests d'intégration (MockMvc avec en-têtes X-User-*)
+  security:
+    enabled: ${MARKETPLACE_SECURITY_ENABLED:true}
   rabbitmq:
     exchange: learnhub.marketplace.exchange
     payment-completed-routing-key: payment.completed

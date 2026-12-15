@@ -10,16 +10,22 @@
 #    Eureka (2 instances) ..... http://localhost:8761 , http://localhost:8762
 #    RabbitMQ (gestion) ....... http://localhost:15673  (guest / guest)
 #    Mailpit (e-mails) ........ http://localhost:8025
+#    Keycloak ................. http://localhost:8180   (console : admin / admin ; realm learnhub)
 #
 #  Ordre de démarrage garanti par depends_on + healthcheck :
-#    1. bases MySQL, RabbitMQ, Mailpit
+#    1. bases MySQL, RabbitMQ, Mailpit, Keycloak (import du realm learnhub)
 #    2. Eureka 1 et 2 (répliqués entre eux)
 #    3. course-service, learning-journey-service, marketplace-service (instance 1 puis instance 2)
-#    4. API Gateway
+#    4. API Gateway (exige un jeton Keycloak valide pour toute route /api/**)
 #    5. Front
 #
 #  Load balancing (Gateway) : marketplace = Weighted (3:1), course = Random, learning-journey = Round Robin.
 #  L'en-tête de réponse X-Served-By indique l'instance qui a répondu.
+#
+#  Sécurité (Keycloak) : la Gateway et marketplace-service sont des resource servers OAuth2.
+#  Émetteur des jetons (claim iss) : http://localhost:8180/realms/learnhub, quel que soit le chemin
+#  par lequel le jeton est demandé (KC_HOSTNAME_URL). Les services lisent les clés publiques
+#  dans le réseau Docker (http://keycloak:8080/.../certs) : aucune modification du fichier hosts.
 # =====================================================================
 
 name: learnhub
@@ -33,6 +39,11 @@ x-java-limits: &java-limits
 x-java-opts: &java-opts
   JAVA_OPTS: -XX:MaxRAMPercentage=55 -XX:MaxMetaspaceSize=160m -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Xss512k
   TZ: Africa/Tunis
+
+# Validation des jetons Keycloak (Gateway + marketplace-service)
+x-keycloak-env: &keycloak-env
+  KEYCLOAK_ISSUER: http://localhost:8180/realms/learnhub
+  KEYCLOAK_JWKS: http://keycloak:8080/realms/learnhub/protocol/openid-connect/certs
 
 x-spring-service: &spring-service
   <<: *java-limits
@@ -126,6 +137,40 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+
+  # Keycloak : serveur d'identité (OAuth2 / OpenID Connect). Au premier lancement, il importe
+  # keycloak/realm-export.json : realm learnhub, client learnhub-front, rôles STUDENT / INSTRUCTOR / ADMIN
+  # et 4 comptes de démonstration. Sa base (H2) est dans le volume keycloak-data.
+  keycloak:
+    image: quay.io/keycloak/keycloak:24.0
+    container_name: learnhub-keycloak
+    restart: unless-stopped
+    mem_limit: 700m
+    networks: [learnhub-net]
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+      # Adresse publique fixe : le claim iss vaut toujours http://localhost:8180/realms/learnhub
+      KC_HOSTNAME_URL: http://localhost:8180
+      KC_HOSTNAME_STRICT: "false"
+      KC_HOSTNAME_STRICT_BACKCHANNEL: "false"
+      JAVA_OPTS_APPEND: -XX:MaxRAMPercentage=60
+      TZ: Africa/Tunis
+    ports:
+      - "8180:8080"
+    volumes:
+      - keycloak-data:/opt/keycloak/data
+      - ./keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+    healthcheck:
+      # L'image Keycloak n'a ni curl ni wget : requête HTTP écrite à la main sur un descripteur TCP de bash
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
 
   # ------------------------------------------------------------------
   #  2. Eureka : 2 serveurs répliqués (chacun s'enregistre chez l'autre)
@@ -241,11 +286,11 @@ services:
   # et échange avec RabbitMQ (course.published, expiration des commandes, e-mails de facture)
   marketplace-service-1:
     <<: *spring-service
-    image: dybala10/learnhub-marketplace-service:1.0.0
+    image: dybala10/learnhub-marketplace-service:1.1.0
     build: ./Backend/marketplace-service
     container_name: learnhub-marketplace-1
     environment: &marketplace-env
-      <<: *spring-env
+      <<: [*spring-env, *keycloak-env]
       SPRING_PROFILES_ACTIVE: integration
       EUREKA_INSTANCE_INSTANCEID: marketplace-service:marketplace-1
       INSTANCE_WEIGHT: 3
@@ -260,12 +305,13 @@ services:
       marketplace-db: *healthy
       rabbitmq: *healthy
       mailpit: *healthy
+      keycloak: *healthy
       course-service-1: *healthy
       learning-journey-service-1: *healthy
 
   marketplace-service-2:
     <<: *spring-service
-    image: dybala10/learnhub-marketplace-service:1.0.0
+    image: dybala10/learnhub-marketplace-service:1.1.0
     container_name: learnhub-marketplace-2
     environment:
       <<: *marketplace-env
@@ -281,17 +327,18 @@ services:
   # ------------------------------------------------------------------
   api-gateway:
     <<: *spring-service
-    image: dybala10/learnhub-api-gateway:1.0.0
+    image: dybala10/learnhub-api-gateway:1.1.0
     build: ./Backend/api-gateway
     container_name: learnhub-gateway
     environment:
-      <<: *spring-env
+      <<: [*spring-env, *keycloak-env]
       FRONT_ORIGINS: http://localhost:4200
     ports:
       - "8080:8080"
     volumes:
       - gateway-logs:/app/logs
     depends_on:
+      keycloak: *healthy
       eureka1: *healthy
       eureka2: *healthy
       course-service-1: *healthy
@@ -302,19 +349,22 @@ services:
   #  5. Front Angular (nginx) : /api/** est relayé à la Gateway, jamais aux microservices
   # ------------------------------------------------------------------
   frontend:
-    image: dybala10/learnhub-frontend:1.0.0
+    image: dybala10/learnhub-frontend:1.1.0
     build: ./Frontend/learnhub-client
     container_name: learnhub-frontend
     restart: unless-stopped
     networks: [learnhub-net]
     environment:
       GATEWAY_URL: http://api-gateway:8080
+      # Connexion : le front demande ses jetons à Keycloak via nginx (/realms/**)
+      KEYCLOAK_URL: http://keycloak:8080
     ports:
       - "4200:80"
     volumes:
       - frontend-logs:/var/log/nginx
     depends_on:
       api-gateway: *healthy
+      keycloak: *healthy
 
 networks:
   learnhub-net:
@@ -327,6 +377,7 @@ volumes:
   marketplace-db-data:
   rabbitmq-data:
   mailpit-data:
+  keycloak-data:
   eureka1-logs:
   eureka2-logs:
   course1-logs:

@@ -136,7 +136,7 @@ learnhub-4ssa13-g5/
 ```bash
 docker compose up -d --build
 ```
-Front : [http://localhost:4200](http://localhost:4200) · Gateway : [http://localhost:8080](http://localhost:8080) · Eureka : [http://localhost:8761](http://localhost:8761). Détails dans la section [Docker](#-docker--images-docker-hub-docker-compose-et-front).
+Front : [http://localhost:4200](http://localhost:4200) (connexion Keycloak, ex. `etudiant1` / `etudiant1`) · Gateway : [http://localhost:8080](http://localhost:8080) · Eureka : [http://localhost:8761](http://localhost:8761) · Keycloak : [http://localhost:8180](http://localhost:8180). Détails dans les sections [Docker](#-docker--images-docker-hub-docker-compose-et-front) et [Keycloak](#-sécurité-keycloak--jetons-jwt-rôles-et-propagation).
 
 ### 2. Sans Docker (développement)
 ```powershell
@@ -348,7 +348,7 @@ Note : learning-journey identifie les étudiants par un **id numérique**. Le ma
 
 Chaque Dockerfile Java est **multi-étapes** : Maven compile le JAR (cache Maven partagé grâce à BuildKit), puis seule une JRE 17 Alpine l'exécute. L'image tourne avec un utilisateur non-root, écrit ses journaux dans `/app/logs` (volume) et déclare un `HEALTHCHECK` sur `/actuator/health`.
 
-Publication : `docker login -u dybala10`, puis [docker-push.ps1](docker-push.ps1) (build + push en `1.0.0` et `latest`).
+Publication : `docker login -u dybala10`, puis [docker-push.ps1](docker-push.ps1) (build, puis push de chaque image avec sa version et `latest`). Versions : `1.0.0` = conteneurisation ; `1.1.0` = sécurité Keycloak (api-gateway, marketplace-service, frontend).
 
 ### docker compose ([docker-compose.yml](docker-compose.yml))
 
@@ -372,6 +372,7 @@ Seuls ces ports sont publiés sur la machine ; les microservices ne sont joignab
 | http://localhost:8761 · http://localhost:8762 | Eureka 1 et 2 |
 | http://localhost:15673 | RabbitMQ (guest / guest) : 15672 et 5672 restent au RabbitMQ installé sous Windows |
 | http://localhost:8025 | Mailpit (factures envoyées par e-mail) |
+| http://localhost:8180 | Keycloak (console : admin / admin, realm `learnhub`) |
 
 ```bash
 docker compose up -d --build     # construire et lancer (environ 2,7 Go de RAM)
@@ -399,7 +400,7 @@ Après un redémarrage complet de Docker, attendre environ une minute : les cach
 
 ### Front ([Frontend/learnhub-client](Frontend/learnhub-client))
 
-Application Angular 18 (composants standalone, signals). Elle n'appelle **que la Gateway** : en Docker, nginx relaie `/api/**` au conteneur `api-gateway:8080` ; avec `npm start`, [proxy.conf.json](Frontend/learnhub-client/proxy.conf.json) relaie vers `localhost:8080`. Le sélecteur **Profil** (Étudiant, Formateur, Administrateur) envoie les en-têtes d'identité `X-User-*` et `X-Student-Id`, en attendant Keycloak.
+Application Angular 18 (composants standalone, signals). Elle n'appelle **que la Gateway** : en Docker, nginx relaie `/api/**` au conteneur `api-gateway:8080` ; avec `npm start`, [proxy.conf.json](Frontend/learnhub-client/proxy.conf.json) relaie vers `localhost:8080`. L'utilisateur se connecte avec **Keycloak** (page de connexion, nginx relaie `/realms/**` au conteneur `keycloak`) ; chaque appel part avec `Authorization: Bearer <jeton>`. Le sélecteur en haut à droite change de compte de démonstration.
 
 | Page | Microservices consommés |
 |---|---|
@@ -409,6 +410,78 @@ Application Angular 18 (composants standalone, signals). Elle n'appelle **que la
 | Inter-services | Les 7 fonctionnalités du marketplace : bibliothèque, garde-prix et paiement, remboursement, liste d'attente et expiration, rapport formateur |
 | Back office | marketplace-service : tableau de bord, commandes, transactions, factures |
 | Load balancing | N requêtes vers un service, répartition par instance (`X-Served-By`) |
+
+---
+
+## 🔐 Sécurité Keycloak : jetons JWT, rôles et propagation
+
+Keycloak (conteneur `keycloak`, http://localhost:8180) émet les jetons. La **Gateway** et **marketplace-service** sont des *resource servers* OAuth2 : ils vérifient la signature, l'émetteur et l'expiration de chaque jeton. course-service et learning-journey-service sont protégés par la Gateway (aucune requête n'y arrive sans jeton valide).
+
+### 1. Conteneur et realm
+
+- [docker-compose.yml](docker-compose.yml) : service `keycloak` (`quay.io/keycloak/keycloak:24.0`, `start-dev --import-realm`), volume `keycloak-data`, healthcheck sur `/health/ready`. La Gateway, les deux instances du marketplace et le front attendent que Keycloak soit **healthy**.
+- [keycloak/realm-export.json](keycloak/realm-export.json), importé au premier lancement :
+
+| Élément | Valeur |
+|---|---|
+| Realm | `learnhub` (jeton valable 1 h) |
+| Client | `learnhub-front` : public, *Direct access grants* et *Standard flow* activés |
+| Rôles du realm | `STUDENT`, `INSTRUCTOR`, `ADMIN` |
+| Claims ajoutés | `learnhub_user_id` (identifiant métier) et `student_id` (id numérique de learning-journey), issus d'attributs utilisateur |
+| Comptes (mot de passe = nom) | `etudiant1` (STUDENT, id 1) · `etudiant2` (STUDENT, id 2) · `formateur` (INSTRUCTOR, instructor-001) · `admin` (ADMIN) |
+
+### 2. Émetteur (claim `iss`) sans modifier le fichier hosts
+
+Un jeton n'est accepté que si son `iss` correspond à l'émetteur attendu. Keycloak est lancé avec `KC_HOSTNAME_URL=http://localhost:8180` : `iss` vaut **toujours** `http://localhost:8180/realms/learnhub`, que le jeton soit demandé par le navigateur, Postman ou nginx. Les services, eux, lisent les clés publiques dans le réseau Docker :
+
+```yaml
+spring.security.oauth2.resourceserver.jwt:
+  issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/learnhub}                                   # valeur attendue de iss
+  jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8180/realms/learnhub/protocol/openid-connect/certs}     # Docker : http://keycloak:8080/...
+```
+
+### 3. Code ajouté
+
+| Fichier | Rôle |
+|---|---|
+| [gateway/security/SecurityConfig.java](Backend/api-gateway/src/main/java/tn/esprit/learnhub/gateway/security/SecurityConfig.java) | WebFlux (`@EnableWebFluxSecurity`) : `/api/**` authentifié, règles par rôle (back office = ADMIN, écriture de cours = INSTRUCTOR ou ADMIN), Actuator et Swagger publics, erreurs 401/403 en JSON |
+| [gateway/security/JwtIdentityHeadersFilter.java](Backend/api-gateway/src/main/java/tn/esprit/learnhub/gateway/security/JwtIdentityHeadersFilter.java) | Supprime les en-têtes `X-User-*` envoyés par le client et les recrée à partir du jeton (`X-User-Id`, `X-User-Roles`, `X-User-Email`, `X-Student-Id`) |
+| [marketplace/security/SecurityConfig.java](Backend/marketplace-service/src/main/java/tn/esprit/learnhub/marketplace/security/SecurityConfig.java) | Servlet (`@EnableWebSecurity`), sans session : mêmes règles, revérifiées dans le service (défense en profondeur) |
+| `KeycloakRoleConverter` (Gateway et marketplace) | `realm_access.roles` → autorités `ROLE_*` : `hasRole("ADMIN")` fonctionne |
+| [marketplace/config/CurrentUserArgumentResolver.java](Backend/marketplace-service/src/main/java/tn/esprit/learnhub/marketplace/config/CurrentUserArgumentResolver.java) | L'identité des contrôleurs vient des claims du jeton |
+| [marketplace/security/FeignAuthConfig.java](Backend/marketplace-service/src/main/java/tn/esprit/learnhub/marketplace/security/FeignAuthConfig.java) | **Appels synchrones** : `RequestInterceptor` Feign qui recopie `Authorization: Bearer`. Le pool du circuit breaker est enveloppé dans `DelegatingSecurityContextExecutorService`, sinon le jeton serait perdu en changeant de thread |
+| [marketplace/security/RabbitJwtPropagation.java](Backend/marketplace-service/src/main/java/tn/esprit/learnhub/marketplace/security/RabbitJwtPropagation.java) | **Appels asynchrones** : le jeton part dans l'en-tête AMQP `Authorization` du message ; le consommateur le revalide avec le même `JwtDecoder` et s'exécute avec l'identité de l'utilisateur |
+| [Frontend/.../core/identity.ts](Frontend/learnhub-client/src/app/core/identity.ts) | Connexion (grant password), jeton dans chaque appel `/api`, retour à la connexion sur 401 |
+
+### 4. Obtenir un jeton et tester les droits
+
+```powershell
+$t = (Invoke-RestMethod -Method Post http://localhost:8180/realms/learnhub/protocol/openid-connect/token `
+      -Body @{ grant_type='password'; client_id='learnhub-front'; username='etudiant1'; password='etudiant1' }).access_token
+curl.exe -i http://localhost:8080/api/orders/my                                    # 401 sans jeton
+curl.exe -i http://localhost:8080/api/orders/my    -H "Authorization: Bearer $t"   # 200
+curl.exe -i http://localhost:8080/api/orders/stats -H "Authorization: Bearer $t"   # 403 (ADMIN exigé)
+```
+
+| Appel | Attendu | Obtenu |
+|---|---|---|
+| Sans jeton / jeton falsifié | 401 | 401 |
+| Jeton STUDENT : lecture, achat, bibliothèque (Feign) | 200 / 201 | 200 / 201 |
+| Jeton STUDENT : statistiques ADMIN, même avec `X-User-Roles: ADMIN` falsifié | 403 | 403 |
+| Jeton STUDENT : créer un cours | 403 | 403 |
+| Jeton ADMIN : statistiques | 200 | 200 |
+
+Postman ([LearnHub-Gateway](Backend/api-gateway/postman/LearnHub-Gateway.postman_collection.json)) : un script de collection demande le jeton du bon compte avant chaque appel `/api`. Dossier **7. Sécurité Keycloak** → 19/19 ; dossier 5 (communication inter-services) → 37/37.
+
+### 5. Captures
+
+| Jeton d'etudiant1 et droits testés via la Gateway | Console Keycloak : comptes du realm learnhub |
+|---|---|
+| ![Tests Keycloak](Documentation/Captures/keycloak-tests.png) | ![Utilisateurs](Documentation/Captures/keycloak-console-users.png) |
+
+| Front : connexion Keycloak | Front connecté (jeton STUDENT) : bibliothèque via la Gateway |
+|---|---|
+| ![Connexion](Documentation/Captures/keycloak-front-login.png) | ![Connecté](Documentation/Captures/keycloak-front-connecte.png) |
 
 ---
 
