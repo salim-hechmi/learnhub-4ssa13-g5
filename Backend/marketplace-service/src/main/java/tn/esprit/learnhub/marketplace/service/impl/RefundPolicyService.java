@@ -3,6 +3,7 @@ package tn.esprit.learnhub.marketplace.service.impl;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.cloud.context.config.annotation.RefreshScope;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,9 +46,13 @@ import java.util.stream.Collectors;
  * </ul>
  * Sans réponse de learning-journey, la progression est inconnue : on refuse de décider (503)
  * plutôt que de rembourser un cours peut-être déjà suivi.
+ * <p>
+ * Les seuils viennent du Config Server (config-repo/marketplace-service.yml). Avec {@code @RefreshScope},
+ * un {@code POST /actuator/refresh} recrée ce service avec les nouvelles valeurs, sans redémarrage.
  */
 @Slf4j
 @Service
+@RefreshScope
 @RequiredArgsConstructor
 @Transactional
 public class RefundPolicyService {

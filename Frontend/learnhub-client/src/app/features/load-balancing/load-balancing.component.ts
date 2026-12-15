@@ -61,8 +61,7 @@ export class LoadBalancingComponent {
   private readonly http = inject(HttpClient);
 
   readonly targets: Target[] = [
-    { service: 'marketplace-service', algo: 'Weighted (poids 3 et 1)', expected: '≈ 75 % / 25 %', url: '/api/orders/stats',
-      headers: { 'X-User-Id': 'admin-0000-4000-8000-000000000099', 'X-User-Roles': 'ADMIN' } },
+    { service: 'marketplace-service', algo: 'Weighted (poids 3 et 1)', expected: '≈ 75 % / 25 %', url: '/api/orders/my' },
     { service: 'course-service', algo: 'Random', expected: 'répartition aléatoire, ≈ 50 / 50 sur beaucoup de requêtes', url: '/api/courses?size=1' },
     { service: 'learning-journey-service', algo: 'Round Robin', expected: 'alternance stricte 1, 2, 1, 2…', url: '/api/enrollments' }
   ];

@@ -36,6 +36,22 @@
     {
       "key": "mailpitUrl",
       "value": "http://localhost:8025"
+    },
+    {
+      "key": "keycloakUrl",
+      "value": "http://localhost:8180"
+    },
+    {
+      "key": "studentToken",
+      "value": ""
+    },
+    {
+      "key": "adminToken",
+      "value": ""
+    },
+    {
+      "key": "configServerUrl",
+      "value": "http://localhost:8888"
     }
   ],
   "item": [
@@ -1758,6 +1774,707 @@
           }
         }
       ]
+    },
+    {
+      "name": "7. Sécurité Keycloak (jeton et droits)",
+      "description": "Keycloak (http://localhost:8180, realm learnhub, client public learnhub-front). Les requêtes de ce dossier posent leur jeton elles-mêmes : le script de la collection ne les modifie pas.\n\nRésultat attendu : sans jeton 401, jeton invalide 401, jeton STUDENT 200 en lecture, 403 sur une opération ADMIN (même avec un en-tête X-User-Roles: ADMIN falsifié), jeton ADMIN 200.",
+      "item": [
+        {
+          "name": "Obtenir un jeton STUDENT (etudiant1)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Keycloak délivre un jeton', () => pm.response.to.have.status(200));",
+                  "const claims = JSON.parse(atob(pm.response.json().access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));",
+                  "pm.collectionVariables.set('studentToken', pm.response.json().access_token);",
+                  "pm.test('Émetteur (iss) = http://localhost:8180/realms/learnhub', () => pm.expect(claims.iss).to.eql('http://localhost:8180/realms/learnhub'));",
+                  "pm.test('Rôle Keycloak STUDENT dans realm_access.roles', () => pm.expect(claims.realm_access.roles).to.include('STUDENT'));",
+                  "pm.test('Claims LearnHub : learnhub_user_id = 1, student_id = 1', () => { pm.expect(claims.learnhub_user_id).to.eql('1'); pm.expect(claims.student_id).to.eql(1); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "client_id",
+                  "value": "learnhub-front"
+                },
+                {
+                  "key": "username",
+                  "value": "etudiant1"
+                },
+                {
+                  "key": "password",
+                  "value": "etudiant1"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{keycloakUrl}}/realms/learnhub/protocol/openid-connect/token",
+              "host": [
+                "{{keycloakUrl}}"
+              ],
+              "path": [
+                "realms",
+                "learnhub",
+                "protocol",
+                "openid-connect",
+                "token"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Obtenir un jeton ADMIN (admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Keycloak délivre un jeton', () => pm.response.to.have.status(200));",
+                  "const claims = JSON.parse(atob(pm.response.json().access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));",
+                  "pm.collectionVariables.set('adminToken', pm.response.json().access_token);",
+                  "pm.test('Rôle Keycloak ADMIN', () => pm.expect(claims.realm_access.roles).to.include('ADMIN'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "client_id",
+                  "value": "learnhub-front"
+                },
+                {
+                  "key": "username",
+                  "value": "admin"
+                },
+                {
+                  "key": "password",
+                  "value": "admin"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{keycloakUrl}}/realms/learnhub/protocol/openid-connect/token",
+              "host": [
+                "{{keycloakUrl}}"
+              ],
+              "path": [
+                "realms",
+                "learnhub",
+                "protocol",
+                "openid-connect",
+                "token"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Mauvais mot de passe -> 401 Keycloak",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Keycloak refuse les identifiants (401)', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "client_id",
+                  "value": "learnhub-front"
+                },
+                {
+                  "key": "username",
+                  "value": "etudiant1"
+                },
+                {
+                  "key": "password",
+                  "value": "faux"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{keycloakUrl}}/realms/learnhub/protocol/openid-connect/token",
+              "host": [
+                "{{keycloakUrl}}"
+              ],
+              "path": [
+                "realms",
+                "learnhub",
+                "protocol",
+                "openid-connect",
+                "token"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Sans jeton -> 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 Unauthorized', () => pm.response.to.have.status(401));",
+                  "pm.test('En-tête WWW-Authenticate: Bearer', () => pm.expect(pm.response.headers.get('WWW-Authenticate')).to.include('Bearer'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-No-Token",
+                "value": "1"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/orders/my",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "my"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Jeton invalide -> 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 Unauthorized', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer eyJhbGciOiJSUzI1NiJ9.e30.signature-falsifiee"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/orders/my",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "my"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Jeton STUDENT : lecture autorisée -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/orders/my",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "my"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Jeton STUDENT : appel synchrone Feign -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK (marketplace -> course-service + learning-journey avec le même jeton)', () => pm.response.to.have.status(200));",
+                  "pm.test('Identité lue dans le jeton : étudiant 1', () => pm.expect(pm.response.json().studentId).to.eql('1'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/library/me",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "library",
+                "me"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Jeton STUDENT + en-têtes falsifiés : identité du jeton",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('X-User-Id: 2 ignoré, identité = étudiant 1 du jeton', () => pm.expect(pm.response.json().studentId).to.eql('1'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              },
+              {
+                "key": "X-User-Id",
+                "value": "2"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/library/me",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "library",
+                "me"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Jeton STUDENT : statistiques ADMIN -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('403 Forbidden', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/orders/stats",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "stats"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Jeton STUDENT + X-User-Roles: ADMIN falsifié -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('403 Forbidden : seul le rôle du jeton compte', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              },
+              {
+                "key": "X-User-Roles",
+                "value": "ADMIN"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/orders/stats",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "stats"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Jeton STUDENT : créer un cours -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('403 Forbidden (INSTRUCTOR ou ADMIN exigé)', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/courses",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "courses"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"title\": \"Interdit\", \"price\": 10 }"
+            }
+          }
+        },
+        {
+          "name": "Jeton ADMIN : statistiques -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/orders/stats",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "stats"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "8. Config Server (configuration centralisée)",
+      "description": "Le Config Server (port 8888, mode native) sert config-repo/application.yml (commun) et config-repo/<service>.yml. marketplace-service et la Gateway les lisent au démarrage (spring.config.import). Changer une valeur à chaud : modifier marketplace-service.yml puis POST /actuator/refresh sur chaque instance du marketplace avec un jeton ADMIN (voir README).",
+      "item": [
+        {
+          "name": "Config Server UP",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('UP', () => pm.expect(pm.response.json().status).to.eql('UP'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{configServerUrl}}/actuator/health",
+              "host": [
+                "{{configServerUrl}}"
+              ],
+              "path": [
+                "actuator",
+                "health"
+              ]
+            },
+            "description": "Santé du Config Server."
+          }
+        },
+        {
+          "name": "Configuration servie à marketplace-service",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const sources = pm.response.json().propertySources;",
+                  "pm.test('marketplace-service.yml puis application.yml', () => {",
+                  "  pm.expect(sources[0].name).to.include('marketplace-service.yml');",
+                  "  pm.expect(sources.map(s => s.name).join(' ')).to.include('application.yml');",
+                  "});",
+                  "pm.test('Politique de remboursement : 14 jours', () => pm.expect(sources[0].source['marketplace.refund.window-days']).to.eql(14));",
+                  "pm.test('Devise TND', () => pm.expect(sources[0].source['marketplace.currency']).to.eql('TND'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{configServerUrl}}/marketplace-service/default",
+              "host": [
+                "{{configServerUrl}}"
+              ],
+              "path": [
+                "marketplace-service",
+                "default"
+              ]
+            },
+            "description": "Fichiers fusionnés pour marketplace-service : son fichier puis le fichier commun."
+          }
+        },
+        {
+          "name": "Configuration servie à api-gateway",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const src = pm.response.json().propertySources[0];",
+                  "pm.test('api-gateway.yml', () => pm.expect(src.name).to.include('api-gateway.yml'));",
+                  "pm.test('response-timeout 5s', () => pm.expect(src.source['spring.cloud.gateway.httpclient.response-timeout']).to.eql('5s'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{configServerUrl}}/api-gateway/default",
+              "host": [
+                "{{configServerUrl}}"
+              ],
+              "path": [
+                "api-gateway",
+                "default"
+              ]
+            },
+            "description": "Délais httpclient de la Gateway."
+          }
+        },
+        {
+          "name": "La Gateway a chargé sa configuration",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const cfg = pm.response.json().config || {};",
+                  "pm.test('info.config venant du Config Server', () => {",
+                  "  pm.expect(cfg['shared-file']).to.eql('config-repo/application.yml');",
+                  "  pm.expect(cfg['service-file']).to.eql('config-repo/api-gateway.yml');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/actuator/info",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "actuator",
+                "info"
+              ]
+            },
+            "description": "Les clés info.config.* n'existent que dans config-repo : leur présence prouve que la Gateway a lu le Config Server."
+          }
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// ===== Keycloak : jeton automatique pour chaque appel /api/** =====",
+          "// L'identité ne vient plus des en-têtes X-User-* (la Gateway et le service les ignorent) mais du jeton.",
+          "// Le compte Keycloak est choisi d'après l'ancien en-tête X-User-Id / X-User-Roles de la requête :",
+          "//   {{adminId}} -> admin | instructor-001 -> formateur | 1 -> etudiant1 | 2 ou {{studentId}} -> etudiant2",
+          "//   postman-<guid> (étudiant créé dans Keycloak par la requête 1.1) -> ce compte (mot de passe = identifiant)",
+          "//   autre identifiant (ex. « autre étudiant ») -> etudiant1.",
+          "//   Sans en-tête : formateur pour créer/modifier/publier un cours (rôle INSTRUCTOR exigé), sinon etudiant1.",
+          "// Le jeton est mis en cache par compte jusqu'à son expiration. Mot de passe = nom d'utilisateur.",
+          "if (!pm.request.url.getPath().startsWith('/api/') || pm.request.headers.has('Authorization')",
+          "    || pm.request.headers.has('X-No-Token') || pm.request.headers.has('X-Fresh-Student')) { return; }",
+          "const header = (name) => { const h = pm.request.headers.get(name); return h ? pm.variables.replaceIn(h) : null; };",
+          "const id = header('X-User-Id');",
+          "const roles = (header('X-User-Roles') || '').toUpperCase();",
+          "const known = {};",
+          "known[pm.variables.get('adminId')] = 'admin';",
+          "known['instructor-001'] = 'formateur';",
+          "known['1'] = 'etudiant1';",
+          "known['2'] = 'etudiant2';",
+          "if (pm.variables.get('studentId')) known[pm.variables.get('studentId')] = 'etudiant2'; // collection Gateway",
+          "let user = id && id.startsWith('postman-') ? id : id ? known[id] : null;",
+          "const path = pm.request.url.getPath();",
+          "const writesCourse = pm.request.method !== 'GET'",
+          "  && ['courses', 'categories', 'chapters', 'lessons'].some(p => path === '/api/' + p || path.startsWith('/api/' + p + '/'));",
+          "if (!user) user = !id && roles.includes('ADMIN') ? 'admin'",
+          "  : !id && (roles.includes('INSTRUCTOR') || writesCourse) ? 'formateur' : 'etudiant1';",
+          "const cacheKey = 'kc_token_' + user;",
+          "const cached = pm.collectionVariables.get(cacheKey);",
+          "const exp = Number(pm.collectionVariables.get(cacheKey + '_exp') || 0);",
+          "const apply = (token) => pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + token });",
+          "if (cached && exp > Date.now() + 30000) { apply(cached); return; }",
+          "pm.sendRequest({",
+          "  url: (pm.variables.get('keycloakUrl') || 'http://localhost:8180') + '/realms/learnhub/protocol/openid-connect/token',",
+          "  method: 'POST',",
+          "  header: { 'Content-Type': 'application/x-www-form-urlencoded' },",
+          "  body: { mode: 'urlencoded', urlencoded: [",
+          "    { key: 'grant_type', value: 'password' }, { key: 'client_id', value: 'learnhub-front' },",
+          "    { key: 'username', value: user }, { key: 'password', value: user }] }",
+          "}, (err, res) => {",
+          "  if (err || res.code !== 200) { console.error('Keycloak : jeton refusé pour ' + user, err || res.text()); return; }",
+          "  const body = res.json();",
+          "  pm.collectionVariables.set(cacheKey, body.access_token);",
+          "  pm.collectionVariables.set(cacheKey + '_exp', String(Date.now() + body.expires_in * 1000));",
+          "  apply(body.access_token);",
+          "});"
+        ]
+      }
     }
   ]
 }

@@ -17,3 +17,5 @@ eureka:
     enabled: false
 marketplace:
   seed-demo-data: false
+  security:
+    enabled: false
