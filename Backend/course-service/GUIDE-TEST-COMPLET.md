@@ -48,6 +48,8 @@ Le script crée un cours de test, l'utilise pour tout vérifier, puis le supprim
 
 Option : `-SansCircuitBreaker` saute la partie 11, plus rapide car elle n'arrête aucun conteneur.
 
+> Lancez le script dans **une seule fenêtre à la fois** : la partie 11 arrête volontairement course-1 et course-2 pendant environ 1 minute. Si une autre exécution tourne déjà, le script le signale et s'arrête.
+
 Autres tests :
 - `mvn test` dans `Backend/course-service` : 20 tests unitaires ;
 - `.\Backend\course-service\test-securite-keycloak.ps1` : les 11 tests de droits.

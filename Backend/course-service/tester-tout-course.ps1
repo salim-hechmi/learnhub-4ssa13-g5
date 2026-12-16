@@ -11,6 +11,20 @@ param([switch]$SansCircuitBreaker)
 
 $ErrorActionPreference = 'Stop'
 $env:Path += ";C:\Program Files\Docker\Docker\resources\bin"
+
+# Une seule exécution à la fois : la partie circuit breaker arrête les conteneurs du course-service,
+# une 2e exécution lancée en parallèle échouerait.
+$script:lock = New-Object System.Threading.Mutex($false, 'Global\LearnHubTesterToutCourse')
+if (-not $script:lock.WaitOne(0)) {
+    Write-Host 'Une autre exécution de tester-tout-course.ps1 est déjà en cours (autre fenêtre ?). Attendez qu''elle se termine.' -ForegroundColor Yellow
+    exit 1
+}
+
+# Commande docker tolérante aux erreurs (conteneur arrêté, etc.) : renvoie la sortie sous forme de texte
+function Docker-Run {
+    $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { (& docker @args 2>&1 | ForEach-Object { "$_" }) -join "`n" } finally { $ErrorActionPreference = $old }
+}
 $GW = 'http://localhost:8080'
 $KC = 'http://localhost:8180/realms/learnhub/protocol/openid-connect/token'
 $results = New-Object System.Collections.Generic.List[object]
@@ -63,8 +77,8 @@ foreach ($port in 8761, 8762) {
     } catch { Check "Eureka $port : instances COURSE-SERVICE" $false $_.Exception.Message }
 }
 foreach ($c in 'learnhub-course-1', 'learnhub-course-2') {
-    $h = docker exec $c wget -qO- http://localhost:8082/actuator/health 2>$null | Out-String
-    Check "Actuator health $c" ($h -match '"status":"UP"')
+    $h = Docker-Run exec $c wget -qO- http://localhost:8082/actuator/health
+    Check "Actuator health $c" ($h -match '"status":"UP"') $(if ($h -match 'is not running') { 'conteneur arrêté' } else { '' })
 }
 
 Section '3. Keycloak (jetons)'
@@ -137,11 +151,11 @@ $r = Api GET "/api/courses/$id" $student;      Check 'Cours supprimé -> 404' ($
 
 if (-not $SansCircuitBreaker) {
     Section '11. Circuit breaker (2 instances du course-service arrêtées)'
-    docker stop learnhub-course-1 learnhub-course-2 | Out-Null
+    $null = Docker-Run stop learnhub-course-1 learnhub-course-2
     Start-Sleep 3
     $r = Api GET '/api/courses/1' $student
     Check 'Fallback /fallback/course (503)' ($r.Status -eq 503 -and $r.Raw -match 'course-service') "HTTP $($r.Status)"
-    docker start learnhub-course-1 learnhub-course-2 | Out-Null
+    $null = Docker-Run start learnhub-course-1 learnhub-course-2
     Write-Host '  Redémarrage des 2 instances (jusqu''à 2 minutes)...'
     $ok = WaitFor { (docker ps --filter name=learnhub-course- --format '{{.Status}}' | Where-Object { $_ -match '\(healthy\)' }).Count -ge 2 } 120
     Start-Sleep 20   # le temps que la Gateway revoie les instances dans Eureka
