@@ -1,17 +1,74 @@
 # Rendu — course-service (Nawres Soua) · LearnHub · 4SSA13 G5
 
-Ce document suit l'ordre des 4 consignes du professeur. Pour chaque point : ce qui est fait, où se trouve le code, et la preuve que ça fonctionne. Toutes les captures ont été prises le 16/12/2026 sur l'architecture complète **du groupe** (branche `main` + course-service), lancée avec `docker compose` : 17 conteneurs. Les écrans de réponse HTTP reprennent les vraies réponses obtenues via la Gateway (port 8080), avec un jeton Keycloak.
+Ce document suit l'ordre des consignes du professeur (Eureka et Actuator, Gateway, communication, Docker, Keycloak). Pour chaque point : ce qui est fait, où se trouve le code, et la preuve que ça fonctionne. Toutes les captures ont été prises le 16/12/2026 sur l'architecture complète **du groupe** (branche `main` + course-service), lancée avec `docker compose` : 17 conteneurs. Les écrans de réponse HTTP reprennent les vraies réponses obtenues via la Gateway (port 8080), avec un jeton Keycloak.
 
 | Consigne | Statut | Où |
 |---|---|---|
-| 1. Gateway, Eureka, Swagger unifié, load balancing, circuit breaker | Fait (groupe) | `Backend/api-gateway` |
+| 0. Eureka, entités, CRUD, Actuator | Fait | `course-service` : `model/`, `controller/`, `application.yml` |
+| 1. Gateway, Eureka, Swagger unifié, load balancing, circuit breaker | Fait (Gateway du groupe, route et circuit breaker du course-service) | `Backend/api-gateway` |
 | 2. Communication inter-services (4 sync + 3 async) | Fait | `course-service` : `client/`, `service/business/`, `messaging/` |
 | 3. Docker (Dockerfile, DockerHub, docker-compose) | Fait | `course-service/Dockerfile`, `docker-compose.yml` (groupe) |
 | 4. Sécurité Keycloak | Fait | `keycloak/realm-export.json` (groupe), `course-service/config/` |
 
 ---
 
-## 1. API Gateway (travail de groupe)
+## 0. Eureka, entités, CRUD et Actuator
+
+### 0.1 Entités et associations
+Base MySQL dédiée `learnhub_course_db`. Le catalogue est hiérarchique :
+
+| Association | JPA | Règle |
+|---|---|---|
+| Category → Course | `@OneToMany(mappedBy="category")` / `@ManyToOne` | une catégorie contient plusieurs cours |
+| Course → Chapter | `@OneToMany(cascade=ALL, orphanRemoval=true)` / `@ManyToOne` | supprimer un cours supprime ses chapitres |
+| Chapter → Lesson | `@OneToMany(cascade=ALL, orphanRemoval=true)` / `@ManyToOne` | supprimer un chapitre supprime ses leçons |
+
+Entités de la logique métier : `CourseSalesStats`, `CourseQualityReport` et `ProcessedEvent` (idempotence RabbitMQ).
+
+### 0.2 CRUD testé via la Gateway
+CRUD complet sur Course, Chapter, Lesson et Category. Scénario réel : le formateur crée un cours, lui ajoute un chapitre et une leçon, lit le cours complet puis le modifie. L'admin le supprime ensuite.
+
+![Create — POST /api/courses (201)](../../Documentation/Captures/course-service/84-crud-1-create-course.png)
+
+![Create — POST /api/chapters (201, association Course → Chapter)](../../Documentation/Captures/course-service/85-crud-2-create-chapter.png)
+
+![Create — POST /api/lessons (201, association Chapter → Lesson)](../../Documentation/Captures/course-service/86-crud-3-create-lesson.png)
+
+![Read — GET /api/courses/13/curriculum (cours, chapitres et leçons)](../../Documentation/Captures/course-service/87-crud-4-read-curriculum.png)
+
+![Update — PUT /api/courses/13 (200)](../../Documentation/Captures/course-service/88-crud-5-update-course.png)
+
+![Delete — DELETE /api/courses/13 par l’admin (204)](../../Documentation/Captures/course-service/89-crud-6-delete-course.png)
+
+![Vérification — le cours supprimé renvoie 404](../../Documentation/Captures/course-service/89b-crud-7-verif-suppression.png)
+
+### 0.3 Client Eureka (2 serveurs, 2 instances)
+`spring-cloud-starter-netflix-eureka-client`. Le service est déclaré sur les **deux** serveurs (`defaultZone` = 8761 et 8762), avec un `instance-id` différent par instance : `course-1` et `course-2` dans Docker, ports 8082 et 8092 en local.
+
+![Eureka 8762 (réplique) : mêmes services, 2 instances de COURSE-SERVICE](../../Documentation/Captures/course-service/98-eureka-8762.png)
+
+### 0.4 Observabilité (Actuator)
+`spring-boot-starter-actuator`, endpoints exposés : `health`, `info`, `metrics`, `beans`, `env`, `mappings`, `loggers`, `threaddump`, `heapdump`, `conditions`, `scheduledtasks`. Le health détaillé vérifie la base MySQL, RabbitMQ, Eureka et l'espace disque. Eureka et le healthcheck Docker s'en servent.
+
+![/actuator — endpoints exposés](../../Documentation/Captures/course-service/90-actuator-index.png)
+
+![/actuator/health — UP sur les 2 instances](../../Documentation/Captures/course-service/91-actuator-health.png)
+
+![/actuator/info](../../Documentation/Captures/course-service/92-actuator-info.png)
+
+![/actuator/metrics](../../Documentation/Captures/course-service/93-actuator-metrics.png)
+
+![/actuator/metrics/http.server.requests](../../Documentation/Captures/course-service/94-actuator-http-requests.png)
+
+![/actuator/metrics/jvm.memory.used](../../Documentation/Captures/course-service/95-actuator-jvm-memory.png)
+
+![/actuator/mappings — les 33 endpoints REST du course-service](../../Documentation/Captures/course-service/96-actuator-mappings.png)
+
+![/actuator/loggers/com.learnhub.course](../../Documentation/Captures/course-service/97-actuator-loggers.png)
+
+---
+
+## 1. API Gateway (Gateway du groupe, configuration du course-service)
 
 | Exigence | Réalisation |
 |---|---|
@@ -20,7 +77,7 @@ Ce document suit l'ordre des 4 consignes du professeur. Pour chaque point : ce q
 | Swagger centralisé | http://localhost:8080/swagger-ui.html → menu déroulant « course-service » |
 | Algorithme **Random** sur un MS | appliqué à **course-service** (2 instances : `course-1`, `course-2`) — `RandomLoadBalancerConfig` |
 | Autre algorithme sur un 2ᵉ MS | **Weighted** (3:1) sur marketplace-service — `WeightedLoadBalancerConfig` ; Round Robin sur learning-journey |
-| CircuitBreaker + `fallbackUri` | route marketplace → `forward:/fallback/marketplace` (Resilience4j) |
+| CircuitBreaker + `fallbackUri` | route **course-service** → `forward:/fallback/course` (Resilience4j, instance `courseCB`) ; aussi sur marketplace → `/fallback/marketplace` |
 
 ### Captures
 Eureka : 2 serveurs répliqués (eureka1:8761, eureka2:8762), 2 instances de chaque microservice (course, marketplace, learning-journey), la Gateway et le Config Server.
@@ -29,7 +86,13 @@ Eureka : 2 serveurs répliqués (eureka1:8761, eureka2:8762), 2 instances de cha
 
 Requête envoyée au port de la Gateway (8080), et non au port du microservice :
 
-![GET http://localhost:8080/api/courses via la Gateway](../../Documentation/Captures/course-service/02-gateway-get-courses.png)
+![GET http://localhost:8080/api/courses via la Gateway](../../Documentation/Captures/course-service/50-postman-gateway-courses.png)
+
+![GET http://localhost:8080/api/courses/1](../../Documentation/Captures/course-service/51-postman-gateway-course-1.png)
+
+![GET http://localhost:8080/api/categories](../../Documentation/Captures/course-service/52-postman-gateway-categories.png)
+
+![GET http://localhost:8080/api/chapters/course/1](../../Documentation/Captures/course-service/53-postman-gateway-chapitres.png)
 
 Sans jeton, la Gateway refuse l'appel avant même de contacter le microservice :
 
@@ -41,13 +104,26 @@ Swagger unifié servi par la Gateway : un menu déroulant liste tous les microse
 
 ![Swagger unifié — course-service sélectionné](../../Documentation/Captures/course-service/03-swagger-unifie-course-service.png)
 
-Load balancing **Random** sur course-service : 20 appels via la Gateway. L'en-tête de réponse `X-Served-By` indique l'instance qui a répondu, dans un ordre irrégulier.
+Load balancing **Random** sur course-service : 20 appels via la Gateway. L'en-tête de réponse `X-Served-By` indique l'instance qui a répondu, dans un ordre irrégulier (11 appels sur course-1, 9 sur course-2).
 
 ![Load balancing Random — répartition des 20 appels](../../Documentation/Captures/course-service/04-load-balancing-random.png)
 
-Circuit breaker : les 2 instances de marketplace-service sont arrêtées (`docker stop`), la Gateway répond par son fallback (503).
+Circuit breaker sur la route du course-service :
 
-![Circuit breaker — réponse du fallback](../../Documentation/Captures/course-service/05-circuit-breaker-fallback.png)
+```yaml
+- id: course-service
+  uri: lb://course-service
+  predicates:
+    - Path=/api/courses/**,/api/categories/**,/api/chapters/**,/api/lessons/**
+  filters:
+    - name: CircuitBreaker
+      args:
+        name: courseCB
+        fallbackUri: forward:/fallback/course
+```
+Test : les 2 instances du course-service sont arrêtées (`docker stop learnhub-course-1 learnhub-course-2`). Au lieu d'une erreur, la Gateway répond par son fallback (503, avec un message clair).
+
+![Circuit breaker — course-service arrêté, fallback /fallback/course](../../Documentation/Captures/course-service/54-circuit-breaker-course.png)
 
 ---
 
@@ -114,6 +190,12 @@ A1 — etudiant1 achète le cours 3 sur le marketplace (39,00), via la Gateway. 
 
 ![A1 — statistiques de vente mises à jour](../../Documentation/Captures/course-service/16-async-a1-stats-vente.png)
 
+A2 — le cours 3 compte 3 ventes et 2 remboursements (67 %). Il est signalé pour révision et l'événement `course.flagged` est publié.
+
+![A2 — cours signalé pour révision](../../Documentation/Captures/course-service/18-async-a2-cours-signale.png)
+
+![A2 — logs : order.refunded reçu, signalement, course.flagged publié](../../Documentation/Captures/course-service/19-async-a2-logs.png)
+
 A3 — à la publication du cours 6, l'audit qualité est calculé en asynchrone : score 55, note C, 3 problèmes, avertissement émis.
 
 ![A3 — rapport d’audit qualité](../../Documentation/Captures/course-service/17-async-a3-audit-qualite.png)
@@ -150,7 +232,7 @@ docker push nawres2004/learnhub-course-service:1.1
 | Chaque MS lié à une base (image docker) | `course-service` → `course-db` (MySQL), `marketplace-service` → `marketplace-db`, `learning-journey-service` → `journey-db` |
 | Même réseau | tous les conteneurs sont sur `learnhub-net` |
 | Un volume par image | `course-db-data`, `course1-logs`, `course2-logs`, `rabbitmq-data`, `keycloak-data`, `eureka1-logs`… |
-| Ordre de lancement | `depends_on` + `healthcheck` : bases, RabbitMQ et Keycloak (healthy) → eureka1/eureka2 → config-server → instance 1 puis instance 2 de chaque MS → Gateway → front |
+| Ordre de lancement | `depends_on` + `condition: service_healthy` : course-service-1 attend **Keycloak, course-db, RabbitMQ, eureka1 et eureka2** ; course-service-2 attend course-service-1 ; puis la Gateway, puis le front |
 | Communication entre MS | Gateway → course (HTTP), course ↔ marketplace et learning-journey (Feign via Eureka), marketplace → course (RabbitMQ) |
 | Plusieurs instances (load balancing) | **2 Eureka** (`eureka1`, `eureka2`) et **2 instances** de chaque MS (`course-service-1`, `course-service-2`…) |
 | Conteneur du front (groupe) | `frontend` (Angular), port 4200 |
@@ -159,16 +241,31 @@ docker push nawres2004/learnhub-course-service:1.1
 docker compose up -d --build
 docker compose ps
 ```
-![docker compose ps — les 17 conteneurs](../../Documentation/Captures/course-service/30-docker-compose-ps.png)
+![docker compose ps — les 17 conteneurs](../../Documentation/Captures/course-service/70-docker-compose-ps.png)
 
-![Volumes Docker et réseau learnhub-net](../../Documentation/Captures/course-service/31-docker-volumes-reseau.png)
+![course-db, course-1, course-2 : même réseau, chacun son volume](../../Documentation/Captures/course-service/71-docker-reseau-volumes-course.png)
+
+Ordre réel mesuré après `docker compose up -d --wait` :
+
+![Ordre de démarrage réel](../../Documentation/Captures/course-service/80-keycloak-ordre-lancement.png)
+
+Persistance : après `docker compose down` puis `up`, les cours et les statistiques sont toujours là (volume `course-db-data`).
+
+![Persistance des données du course-service](../../Documentation/Captures/course-service/73-docker-persistance-volume.png)
+
+### 3.4 Front conteneurisé (via la Gateway uniquement)
+Le front Angular du groupe est servi par nginx (conteneur `frontend`, port 4200). nginx relaie `/api/**` vers `http://api-gateway:8080` : le navigateur n'appelle jamais directement un microservice. La page **Catalogue** consomme les endpoints du course-service.
+
+![Front — page Catalogue (cours du course-service)](../../Documentation/Captures/course-service/60-front-catalogue-cours.png)
+
+![Requêtes du navigateur : /api/courses passe par nginx puis par la Gateway](../../Documentation/Captures/course-service/61-front-appels-via-gateway.png)
 
 ---
 
 ## 4. Sécurité Keycloak — étapes réalisées
 
 ### Étape 1 — Conteneur Keycloak dans docker-compose
-Service `keycloak` (image `quay.io/keycloak/keycloak:24.0`, commande `start-dev --import-realm`), publié sur le port **8180** de la machine (`8180:8080`) parce que la Gateway utilise déjà 8080. `KC_HOSTNAME_URL=http://localhost:8180` fixe l'émetteur des jetons. Les microservices attendent que Keycloak soit *healthy* avant de démarrer.
+Service `keycloak` (image `quay.io/keycloak/keycloak:24.0`, commande `start-dev --import-realm`), publié sur le port **8180** de la machine (`8180:8080`) parce que la Gateway utilise déjà 8080. `KC_HOSTNAME_URL=http://localhost:8180` fixe l'émetteur des jetons. Son healthcheck interroge `/health/ready`. Le course-service (`depends_on: keycloak: service_healthy`), la Gateway et le front ne démarrent qu'une fois Keycloak *healthy* (voir l'ordre réel au § 3.3).
 
 ### Étape 2 — Configuration du realm (par script)
 Fichier `keycloak/realm-export.json` (commun au groupe), importé au premier démarrage :
@@ -187,6 +284,8 @@ docker compose up -d --build
 ```
 - Console : http://localhost:8180 (admin / admin) → realm *learnhub*
 - OIDC : http://localhost:8180/realms/learnhub/.well-known/openid-configuration
+
+![Keycloak démarré : conteneur healthy, /health/ready UP, realm learnhub](../../Documentation/Captures/course-service/81-keycloak-demarrage-verification.png)
 
 ![Keycloak — rôles du realm learnhub](../../Documentation/Captures/course-service/20-keycloak-realm-roles.png)
 
@@ -254,6 +353,10 @@ Preuve dans les logs : le formateur publie un cours via la Gateway, et le messag
 ### Étape 8 — Aligner le claim `iss`
 Le jeton n'est accepté que si `iss` = `issuer-uri` = `http://localhost:8180/realms/learnhub`. Keycloak fixe cette valeur avec `KC_HOSTNAME_URL`, quel que soit le chemin par lequel le jeton est demandé : depuis la machine (`localhost:8180`) ou depuis un conteneur (`keycloak:8080`, compte de service). Aucune modification du fichier `hosts` n'est donc nécessaire.
 
+Vérification : trois jetons demandés par trois chemins différents portent le même `iss`, égal à `KEYCLOAK_ISSUER` du course-service.
+
+![Claim iss identique pour les 3 jetons](../../Documentation/Captures/course-service/82-keycloak-claim-iss.png)
+
 ### Étape 9 — Obtenir un jeton et tester les droits (via la Gateway)
 ```powershell
 function Get-Token($u, $p) {
@@ -293,3 +396,24 @@ Exécution réelle de `test-securite-keycloak.ps1` : les 11 appels donnent le co
 ![Tests des droits — 401 / 403 / 200 / 204](../../Documentation/Captures/course-service/25-keycloak-tests-droits.png)
 
 > Lancement local **sans** Keycloak (ancien script `start-all.ps1`) : ajouter `--learnhub.security.enabled=false` au lancement du course-service.
+
+---
+
+## 5. Hors du course-service (à faire par le groupe)
+
+| Demande | État |
+|---|---|
+| Microservice partagé « avec technologie différente » (entités, CRUD, 2 fonctions synchrones et 2 asynchrones vers les MS Spring) | **Pas encore créé** : tous les services du dépôt sont en Java/Spring Boot |
+| 2ᵉ algorithme de load balancing sur un autre MS | Fait par le groupe : Weighted (3:1) sur marketplace-service |
+| Intégration dans `main` | Le travail du course-service est sur la branche `nawres-soua-course` (PR #9), en attente de validation |
+
+## 6. Documents de rendu (dossier `Documentation/`)
+
+| Devoir | Fichier |
+|---|---|
+| Eureka + Actuator | `Homework-Eureka-Actuator-course-service-Nawres-Soua.pdf` |
+| s6 Gateway | `Homework-s6-Gateway-course-service-Nawres-Soua.pdf` |
+| s7 Communication synchrone et asynchrone | `Homework-s7-Communication-course-service-Nawres-Soua.pdf` |
+| s8 Conteneurisation | `Homework-s8-Conteneurisation-course-service-Nawres-Soua.pdf` |
+| S9 Étapes de mise en place de Keycloak | `Homework-S9-Keycloak-course-service-Nawres-Soua.docx` |
+| s9 Sécuriser l'application avec Keycloak | `Homework-s9-Securiser-Keycloak-course-service-Nawres-Soua.docx` / `.pdf` |
