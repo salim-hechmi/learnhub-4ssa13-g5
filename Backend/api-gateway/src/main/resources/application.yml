@@ -99,12 +99,22 @@ spring:
             - Path=/api/login,/api/register,/api/me,/api/*/roles
 
         # ---------------- Nawres Soua : course-service ----------------
-        # Load balancing Random (voir LoadBalancingConfig). Ordre 10 : après les routes plus précises
+        # Load balancing Random (voir LoadBalancingConfig) + circuit breaker avec fallback.
+        # Ordre 10 : après les routes plus précises
         - id: course-service
           uri: lb://course-service
           order: 10
           predicates:
             - Path=/api/courses/**,/api/categories/**,/api/chapters/**,/api/lessons/**
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: courseCB
+                fallbackUri: forward:/fallback/course
+                statusCodes:
+                  - 502
+                  - 503
+                  - 504
 
         # ---------------- Documentation OpenAPI de chaque microservice ----------------
         # /docs/<ms>/v3/api-docs -> /v3/api-docs du microservice (via Eureka).
@@ -180,6 +190,15 @@ eureka:
 resilience4j:
   circuitbreaker:
     instances:
+      courseCB:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 15s
+        permitted-number-of-calls-in-half-open-state: 2
+        automatic-transition-from-open-to-half-open-enabled: true
+        register-health-indicator: true
       marketplaceCB:
         sliding-window-type: COUNT_BASED
         sliding-window-size: 10
@@ -191,6 +210,8 @@ resilience4j:
         register-health-indicator: true
   timelimiter:
     instances:
+      courseCB:
+        timeout-duration: 5s
       marketplaceCB:
         timeout-duration: 5s
 

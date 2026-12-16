@@ -1,5 +1,15 @@
 server:
-  port: 8082
+  port: ${SERVER_PORT:8082}
+
+# Sécurité Keycloak activée par défaut. Lancement local sans Keycloak : --learnhub.security.enabled=false
+learnhub:
+  security:
+    enabled: ${SECURITY_ENABLED:true}
+  # Compte de service Keycloak (client_credentials, rôle ADMIN) : appels back-office vers le marketplace
+  service-account:
+    token-uri: ${KEYCLOAK_TOKEN_URI:http://localhost:8180/realms/learnhub/protocol/openid-connect/token}
+    client-id: ${SERVICE_CLIENT_ID:course-service}
+    client-secret: ${SERVICE_CLIENT_SECRET:}
 
 spring:
   application:
@@ -9,9 +19,9 @@ spring:
   # BASE DE DONNÉES MySQL 8.x - learnhub_course_db
   # ================================================================
   datasource:
-    url: jdbc:mysql://localhost:3306/learnhub_course_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-    username: root
-    password: ""      # <-- MODIFIE avec ton mot de passe MySQL
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/learnhub_course_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+    username: ${MYSQL_USER:root}
+    password: ${MYSQL_PASSWORD:}      # Docker : root
     driver-class-name: com.mysql.cj.jdbc.Driver
 
   jpa:
@@ -25,14 +35,45 @@ spring:
     open-in-view: false
 
   # ================================================================
+  # SÉCURITÉ - KEYCLOAK (OAuth2 Resource Server), même convention que la Gateway et le marketplace :
+  #  - issuer-uri  : valeur attendue du claim "iss" (KC_HOSTNAME_URL de Keycloak = http://localhost:8180)
+  #  - jwk-set-uri : clés publiques lues dans le réseau Docker (http://keycloak:8080/...), sans fichier hosts
+  # ================================================================
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/learnhub}
+          jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8180/realms/learnhub/protocol/openid-connect/certs}
+
+  # ================================================================
   # RABBITMQ
   # ================================================================
   rabbitmq:
-    host: localhost
-    port: 5672
-    username: guest
-    password: guest
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
     virtual-host: /
+    # Consommateurs : 3 tentatives puis rejet sans remise en file (évite la boucle infinie sur un message "poison")
+    listener:
+      simple:
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 1s
+
+  # ================================================================
+  # OPENFEIGN : timeouts des appels synchrones inter-services
+  # ================================================================
+  cloud:
+    openfeign:
+      client:
+        config:
+          default:
+            connect-timeout: 2000
+            read-timeout: 5000
 
 # ================================================================
 # EUREKA CLIENT (Service Discovery)
@@ -46,7 +87,8 @@ eureka:
     fetch-registry: true
   instance:
     prefer-ip-address: true
-    instance-id: ${spring.application.name}:${server.port}
+    # Docker : INSTANCE_ID différent par conteneur (course-service-1 / course-service-2 sur le même port interne)
+    instance-id: ${INSTANCE_ID:${spring.application.name}:${server.port}}
     health-check-url-path: /actuator/health
     status-page-url-path: /actuator/info
 
@@ -103,10 +145,29 @@ springdoc:
 rabbitmq:
   exchange:
     topic: learnhub.topic
+  marketplace:
+    exchange: learnhub.marketplace.exchange
   queue:
     course-published: course.published.queue
+    payment-completed: course.payment-completed.queue
+    order-refunded: course.order-refunded.queue
+    quality-audit: course.quality-audit.queue
   routing-key:
     course-published: course.published
+    course-bestseller: course.bestseller
+    course-flagged: course.flagged
+    course-quality-warning: course.quality.warning
+
+# ================================================================
+# PARAMÈTRES MÉTIER (fonctionnalités inter-services)
+# ================================================================
+course:
+  business:
+    platform-commission: 0.20      # part de la plateforme sur le CA net (rapport instructeur)
+    bestseller-threshold: 10       # ventes nettes pour obtenir le badge BESTSELLER
+    refund-flag-min-sales: 3       # ventes minimum avant de pouvoir signaler un cours
+    refund-flag-rate: 0.30         # taux de remboursement à partir duquel le cours est signalé
+    quality-warning-score: 60      # score qualité en dessous duquel un avertissement est émis
 
 # ================================================================
 # LOGGING
@@ -116,4 +177,5 @@ logging:
     com.learnhub.course: DEBUG
     org.springframework.web: INFO
     org.hibernate.SQL: DEBUG
-    org.hibernate.type.descriptor.sql: TRACE
+    org.hibernate.type.descriptor.sql: INFO
+    org.springframework.security: INFO

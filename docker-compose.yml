@@ -23,7 +23,7 @@
 #  Load balancing (Gateway) : marketplace = Weighted (3:1), course = Random, learning-journey = Round Robin.
 #  L'en-tête de réponse X-Served-By indique l'instance qui a répondu.
 #
-#  Sécurité (Keycloak) : la Gateway et marketplace-service sont des resource servers OAuth2.
+#  Sécurité (Keycloak) : la Gateway, marketplace-service et course-service sont des resource servers OAuth2.
 #  Émetteur des jetons (claim iss) : http://localhost:8180/realms/learnhub, quel que soit le chemin
 #  par lequel le jeton est demandé (KC_HOSTNAME_URL). Les services lisent les clés publiques
 #  dans le réseau Docker (http://keycloak:8080/.../certs) : aucune modification du fichier hosts.
@@ -252,7 +252,9 @@ services:
     build: ./Backend/course-service
     container_name: learnhub-course-1
     environment: &course-env
-      <<: *spring-env
+      <<: [*spring-env, *keycloak-env]   # course-service valide aussi les jetons Keycloak
+      KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/learnhub/protocol/openid-connect/token
+      SERVICE_CLIENT_SECRET: ${COURSE_SERVICE_CLIENT_SECRET:-course-service-secret}   # compte de service (client_credentials)
       EUREKA_INSTANCE_INSTANCEID: course-service:course-1
       SPRING_DATASOURCE_URL: jdbc:mysql://course-db:3306/learnhub_course_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
       SPRING_DATASOURCE_USERNAME: root
@@ -264,6 +266,7 @@ services:
     volumes:
       - course1-logs:/app/logs
     depends_on:
+      keycloak: *healthy        # Keycloak d'abord : le service valide les jetons et obtient son jeton de compte de service
       course-db: *healthy
       rabbitmq: *healthy
       eureka1: *healthy
