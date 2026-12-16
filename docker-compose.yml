@@ -266,6 +266,7 @@ services:
     volumes:
       - course1-logs:/app/logs
     depends_on:
+      keycloak: *healthy        # Keycloak d'abord : le service valide les jetons et obtient son jeton de compte de service
       course-db: *healthy
       rabbitmq: *healthy
       eureka1: *healthy
