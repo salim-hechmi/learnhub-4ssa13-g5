@@ -2,6 +2,7 @@ package com.learnhub.course.service.business;
 
 import com.learnhub.course.client.ExternalCall;
 import com.learnhub.course.client.MarketplaceClient;
+import com.learnhub.course.client.ServiceTokenProvider;
 import com.learnhub.course.client.dto.ExternalDtos;
 import com.learnhub.course.dto.business.BusinessDtos.CourseRevenueLine;
 import com.learnhub.course.dto.business.BusinessDtos.InstructorRevenueReportDTO;
@@ -36,6 +37,7 @@ public class InstructorRevenueService {
 
     private final CourseRepository courseRepository;
     private final MarketplaceClient marketplaceClient;
+    private final ServiceTokenProvider serviceTokenProvider;
 
     @Value("${course.business.platform-commission:0.20}")
     private BigDecimal commission;
@@ -99,7 +101,7 @@ public class InstructorRevenueService {
         for (int page = 0; page < MAX_PAGES; page++) {
             final int p = page;
             Optional<ExternalDtos.Page<ExternalDtos.Order>> res = ExternalCall.tryCall("marketplace-service",
-                    () -> marketplaceClient.searchOrders(courseId.longValue(), status, p, PAGE_SIZE,
+                    () -> marketplaceClient.searchOrders(courseId.longValue(), status, p, PAGE_SIZE, serviceTokenProvider.authorizationHeader(),
                             MarketplaceClient.INTERNAL_ID, MarketplaceClient.INTERNAL_ROLES));
             if (res.isEmpty()) {
                 return Optional.empty();

@@ -70,6 +70,35 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "course-service",
+      "name": "course-service (compte de service, appels inter-services)",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "course-service-secret",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "name": "learnhub_user_id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "learnhub_user_id",
+            "claim.name": "learnhub_user_id",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
     }
   ],
   "users": [
@@ -167,6 +196,19 @@
           "temporary": false
         }
       ],
+      "realmRoles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "username": "service-account-course-service",
+      "enabled": true,
+      "serviceAccountClientId": "course-service",
+      "attributes": {
+        "learnhub_user_id": [
+          "course-service"
+        ]
+      },
       "realmRoles": [
         "ADMIN"
       ]

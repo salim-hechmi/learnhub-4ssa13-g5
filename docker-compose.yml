@@ -253,6 +253,8 @@ services:
     container_name: learnhub-course-1
     environment: &course-env
       <<: [*spring-env, *keycloak-env]   # course-service valide aussi les jetons Keycloak
+      KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/learnhub/protocol/openid-connect/token
+      SERVICE_CLIENT_SECRET: ${COURSE_SERVICE_CLIENT_SECRET:-course-service-secret}   # compte de service (client_credentials)
       EUREKA_INSTANCE_INSTANCEID: course-service:course-1
       SPRING_DATASOURCE_URL: jdbc:mysql://course-db:3306/learnhub_course_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
       SPRING_DATASOURCE_USERNAME: root

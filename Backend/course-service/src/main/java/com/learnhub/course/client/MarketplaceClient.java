@@ -11,9 +11,13 @@ import java.util.List;
 /**
  * Appels synchrones course-service -> marketplace-service (découvert via Eureka, load-balancé).
  * <p>
- * Les endpoints "backoffice" du marketplace exigent les en-têtes X-User-Id / X-User-Roles
- * (normalement posés par l'API Gateway). Pour un appel de service à service on s'identifie
- * comme "course-service" avec le rôle ADMIN (appel interne de confiance).
+ * Sécurité : le marketplace est un resource server Keycloak.
+ * <ul>
+ *   <li>checkPurchase / myOrders : le jeton de l'utilisateur est propagé par {@code FeignAuthConfig}.</li>
+ *   <li>searchOrders (back-office, rôle ADMIN) : jeton du compte de service course-service
+ *       ({@link ServiceTokenProvider}), passé explicitement dans l'en-tête Authorization.</li>
+ * </ul>
+ * Les en-têtes X-User-* restent envoyés pour un marketplace lancé sans sécurité (tests locaux).
  */
 @FeignClient(name = "marketplace-service", contextId = "marketplaceClient")
 public interface MarketplaceClient {
@@ -30,6 +34,7 @@ public interface MarketplaceClient {
                                                        @RequestParam("status") String status,
                                                        @RequestParam("page") int page,
                                                        @RequestParam("size") int size,
+                                                       @RequestHeader(value = "Authorization", required = false) String serviceAuthorization,
                                                        @RequestHeader("X-User-Id") String userId,
                                                        @RequestHeader("X-User-Roles") String roles);
 

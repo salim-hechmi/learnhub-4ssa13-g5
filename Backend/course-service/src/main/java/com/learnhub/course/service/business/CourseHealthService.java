@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.learnhub.course.client.CommunityClient;
 import com.learnhub.course.client.ExternalCall;
 import com.learnhub.course.client.MarketplaceClient;
+import com.learnhub.course.client.ServiceTokenProvider;
 import com.learnhub.course.client.dto.ExternalDtos;
 import com.learnhub.course.dto.business.BusinessDtos.CourseHealthReportDTO;
 import com.learnhub.course.exception.ResourceNotFoundException;
@@ -33,6 +34,7 @@ public class CourseHealthService {
     private final CourseRepository courseRepository;
     private final CourseQualityService qualityService;
     private final MarketplaceClient marketplaceClient;
+    private final ServiceTokenProvider serviceTokenProvider;
     private final CommunityClient communityClient;
 
     @Transactional(readOnly = true)
@@ -112,7 +114,7 @@ public class CourseHealthService {
         for (int page = 0; page < 10; page++) {
             final int p = page;
             Optional<ExternalDtos.Page<ExternalDtos.Order>> res = ExternalCall.tryCall("marketplace-service",
-                    () -> marketplaceClient.searchOrders(courseId.longValue(), status, p, 100,
+                    () -> marketplaceClient.searchOrders(courseId.longValue(), status, p, 100, serviceTokenProvider.authorizationHeader(),
                             MarketplaceClient.INTERNAL_ID, MarketplaceClient.INTERNAL_ROLES));
             if (res.isEmpty()) {
                 return Optional.empty();
