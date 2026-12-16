@@ -83,6 +83,7 @@ learnhub-4ssa13-g5/
 ├── Backend/
 │   ├── api-gateway/               # Point d'accès unique, Swagger unifié, load balancing, circuit breaker (:8080)
 │   ├── eureka-server/             # Découverte de services, 2 instances répliquées (:8761 / :8762)
+│   ├── config-server/             # Configuration centralisée, Spring Cloud Config en mode native (:8888)
 │   ├── identity-service/          # Service commun d'authentification et utilisateurs (:8081)
 │   ├── course-service/            # Microservice Catalogue et cours (:8082)
 │   ├── learning-journey-service/  # Microservice Inscriptions et progression (:8083)
@@ -132,26 +133,17 @@ learnhub-4ssa13-g5/
 - **Docker & Docker Compose** (pour l'infrastructure MySQL / RabbitMQ)
 - **Node.js 18+** (pour l'application cliente Frontend)
 
-### 1. Démarrer l'infrastructure (Bases & Message Broker)
-\`\`\`bash
-docker-compose up -d
-\`\`\`
+### 1. Tout lancer avec Docker (recommandé)
+```bash
+docker compose up -d --build
+```
+Front : [http://localhost:4200](http://localhost:4200) (connexion Keycloak, ex. `etudiant1` / `etudiant1`) · Gateway : [http://localhost:8080](http://localhost:8080) · Eureka : [http://localhost:8761](http://localhost:8761) · Config Server : [http://localhost:8888](http://localhost:8888/marketplace-service/default) · Keycloak : [http://localhost:8180](http://localhost:8180). Détails dans les sections [Docker](#-docker--images-docker-hub-docker-compose-et-front), [Config Server](#️-config-server--configuration-centralisée) et [Keycloak](#-sécurité-keycloak--jetons-jwt-rôles-et-propagation).
 
-### 2. Démarrer un microservice Backend (Exemple : Marketplace)
-\`\`\`bash
-cd Backend/marketplace-service
-mvn clean spring-boot:run
-\`\`\`
-- Documentation Swagger interactive : [http://localhost:8085/swagger-ui.html](http://localhost:8085/swagger-ui.html)
-- Console base H2 (mode dev immédiat) : [http://localhost:8085/h2-console](http://localhost:8085/h2-console)
-
-### 3. Démarrer le Frontend
-\`\`\`bash
-cd Frontend
-npm install
-npm start
-\`\`\`
-- Interface Web accessible sur : [http://localhost:3000](http://localhost:3000)
+### 2. Sans Docker (développement)
+```powershell
+Backend\start-all.ps1 -Mode integration    # 2 Eureka, Config Server, 2 course, 2 journey, 2 marketplace, Gateway
+cd Frontend\learnhub-client; npm install; npm start   # front sur http://localhost:4200 (proxy /api -> 8080)
+```
 
 ---
 
@@ -197,7 +189,7 @@ Pour tester l'intégration : créer un cours dans course-service (Swagger : http
 
 ### Endpoints Actuator exposés
 
-`health`, `info`, `metrics`, `env`, `beans`, `mappings`, `loggers`, `configprops`, `threaddump` (sur `/actuator/...`).
+`health`, `info`, `metrics`, `env`, `beans`, `mappings`, `loggers`, `configprops`, `threaddump`, `refresh` (sur `/actuator/...`). Les actions en `POST` (`refresh`, `loggers`) exigent un jeton Keycloak ADMIN.
 
 | Endpoint | Capture |
 |---|---|
@@ -283,6 +275,259 @@ Test réalisé : les deux instances du marketplace sont **arrêtées**, puis `GE
 ![Fallback du circuit breaker](Documentation/Captures/gateway-circuitbreaker-fallback.png)
 
 État du circuit : [gateway-circuitbreaker-open.png](Documentation/Captures/gateway-circuitbreaker-open.png) (`/actuator/circuitbreakers`).
+
+---
+
+## 🔗 Communication inter-services du Marketplace (Selim Hechmi)
+
+Le marketplace communique avec **course-service** (Nawres) et **learning-journey-service** (Aziz) en **synchrone** (OpenFeign via Eureka, circuit breaker Resilience4j), et avec RabbitMQ en **asynchrone** (consommateurs avec 3 tentatives puis file de lettres mortes `*.dlq`). Tous les endpoints passent par la Gateway (port 8080).
+
+### Fonctionnalités synchrones avec un microservice (course-service)
+
+| # | Endpoint | Logique métier |
+|---|----------|----------------|
+| 1 | `POST /api/orders/{id}/revalidate-prices` (et automatiquement au checkout) | **Garde-prix** : le prix d'une commande est un snapshot. Avant d'encaisser, chaque cours est relu sur course-service (prix réel et statut). Si le formateur a changé le prix, le snapshot est mis à jour et le checkout répond **409 `PRICE_CHANGED`** avec l'ancien et le nouveau total. L'étudiant confirme en relançant le paiement. Un cours dépublié rend la commande non payable. |
+| 2 | `GET /api/instructors/{instructorId}/sales-report` | **Rapport de ventes formateur** : son catalogue (course-service `/api/courses/instructor/{id}`) croisé avec les ventes, remboursements au prorata du montant rendu, CA net, **part formateur 70 %** et commission plateforme, prix moyen de vente comparé au prix actuel. Réservé à l'ADMIN ou au formateur lui-même. |
+
+### Fonctionnalités synchrones avec deux microservices (course-service + learning-journey-service)
+
+| # | Endpoint | Logique métier |
+|---|----------|----------------|
+| 3 | `GET /api/library/me` | **Bibliothèque de l'étudiant** : cours payés (marketplace), programme réel (course-service `/curriculum` : leçons, durée) et progression réelle (learning-journey `/api/enrollments/me`). Calcule le temps restant et signale les cours payés pas encore activés (`EN_ATTENTE_ACTIVATION`). Si un service est en panne, la bibliothèque reste consultable avec un avertissement. |
+| 4 | `GET /api/orders/{id}/refund-quote` · `POST /api/orders/{id}/refund-request` | **Politique de remboursement**, ligne par ligne : cours archivé ou supprimé par le formateur (course-service) = 100 %. Sinon, dans les 14 jours : progression ≤ 20 % = 100 %, ≤ 50 % = 50 %, au-delà = 0 % (learning-journey). La commande passe à `REFUNDED` avec le montant rendu (total ou partiel), puis `order.refunded` est publié. Si learning-journey ne répond pas, le service refuse de décider (503) plutôt que de rembourser à l'aveugle. |
+
+### Fonctionnalités asynchrones (RabbitMQ)
+
+| # | Flux | Logique métier |
+|---|------|----------------|
+| 5 | `learnhub.topic` → `course.published` → `marketplace.course-published.queue` | **Liste d'attente** (`POST /api/waitlist`) sur un cours encore en DRAFT. Quand course-service publie le cours, son événement est consommé : chaque étudiant en attente reçoit automatiquement une commande `PENDING` au prix réel de publication. Traitement idempotent : un message rejoué ne crée pas de doublon. |
+| 6 | `order.created` → `marketplace.order-expiration.delay-{N}s.queue` (TTL de file, sans consommateur) → dead-letter `order.expiration.due` → `marketplace.order-expiration.queue` | **Expiration des commandes impayées** : chaque commande a un délai de paiement (15 min, 2 min avec `start-all.ps1` pour la démo). À l'échéance, une commande toujours impayée passe à `EXPIRED` et `order.expired` est publié. Le verrou est partagé avec le checkout : une commande payée n'expire jamais. |
+| 7 | `invoice.issued` → `marketplace.invoice-mail.queue` → SMTP | **Facture par e-mail** : le paiement répond tout de suite, puis le consommateur envoie la facture HTML (Mailpit de Laragon, http://localhost:8025). Si le SMTP est en panne : 3 tentatives, puis le message va en DLQ. Le paiement n'est jamais annulé. L'envoi est suivi dans la facture (`emailStatus`). |
+
+`payment.completed` (une inscription par cours payé) et `order.refunded` restent publiés pour learning-journey-service.
+
+**Tests :**
+- `mvn test` : 20 tests, dont 8 de bout en bout ([InterServiceCommunicationIntegrationTest](Backend/marketplace-service/src/test/java/tn/esprit/learnhub/marketplace/InterServiceCommunicationIntegrationTest.java)).
+- Postman ([collection Gateway](Backend/api-gateway/postman/LearnHub-Gateway.postman_collection.json)) : dossier **5** (26 requêtes, 37 assertions) avec les vrais services, puis dossier **6** deux minutes plus tard (expiration).
+
+**Prérequis en mode intégration :**
+- **RabbitMQ** (service Windows, interface http://localhost:15672) ;
+- **Mailpit** de Laragon (démarré par `start-all.ps1`).
+
+**Pourquoi un TTL de file et non de message :** RabbitMQ n'expire un message que lorsqu'il arrive en tête de file. Si une même file mélange des délais différents (15 min puis 2 min), le message de 15 min bloque ceux de 2 min derrière lui. La file temporisée porte donc le TTL, et son nom contient le délai (`delay-120s`, `delay-900s`) : changer de délai crée une autre file au lieu de provoquer un conflit de déclaration.
+
+### Captures
+
+| Fonctions synchrones (Postman, dossier 5) | Fonctions asynchrones (Postman, dossier 5) |
+|---|---|
+| ![Synchrone](Documentation/Captures/interservices-postman-synchrone.png) | ![Asynchrone](Documentation/Captures/interservices-postman-asynchrone.png) |
+
+| Expiration 2 min plus tard (dossier 6) | Topologie RabbitMQ (files, consommateurs, liaisons) |
+|---|---|
+| ![Expiration](Documentation/Captures/interservices-postman-expiration.png) | ![RabbitMQ](Documentation/Captures/interservices-rabbitmq-files.png) |
+
+| Facture reçue dans Mailpit | Rapport Newman (26 requêtes, 37 assertions, 0 échec) |
+|---|---|
+| ![Mailpit](Documentation/Captures/interservices-mailpit-facture.png) | ![Résumé](Documentation/Captures/interservices-postman-resume.png) |
+
+Note : learning-journey identifie les étudiants par un **id numérique**. Le marketplace ne peut donc relier que les étudiants dont `X-User-Id` est numérique (sinon, il affiche un avertissement).
+
+---
+
+## 🐳 Docker : images Docker Hub, docker compose et front
+
+### Images (Docker Hub : [hub.docker.com/u/dybala10](https://hub.docker.com/u/dybala10))
+
+| Image | Dockerfile | Contenu |
+|---|---|---|
+| `dybala10/learnhub-eureka-server` | [Backend/eureka-server/Dockerfile](Backend/eureka-server/Dockerfile) | Annuaire Eureka (2 conteneurs répliqués) |
+| `dybala10/learnhub-config-server` | [Backend/config-server/Dockerfile](Backend/config-server/Dockerfile) | Configuration centralisée (Spring Cloud Config) |
+| `dybala10/learnhub-api-gateway` | [Backend/api-gateway/Dockerfile](Backend/api-gateway/Dockerfile) | Point d'accès unique, load balancing, circuit breaker |
+| `dybala10/learnhub-course-service` | [Backend/course-service/Dockerfile](Backend/course-service/Dockerfile) | Catalogue (Nawres) |
+| `dybala10/learnhub-learning-journey-service` | [Backend/learning-journey-service/Dockerfile](Backend/learning-journey-service/Dockerfile) | Parcours (Aziz) |
+| `dybala10/learnhub-marketplace-service` | [Backend/marketplace-service/Dockerfile](Backend/marketplace-service/Dockerfile) | Commandes, paiements, factures (Selim) |
+| `dybala10/learnhub-frontend` | [Frontend/learnhub-client/Dockerfile](Frontend/learnhub-client/Dockerfile) | Front Angular servi par nginx |
+
+Chaque Dockerfile Java est **multi-étapes** : Maven compile le JAR (cache Maven partagé grâce à BuildKit), puis seule une JRE 17 Alpine l'exécute. L'image tourne avec un utilisateur non-root, écrit ses journaux dans `/app/logs` (volume) et déclare un `HEALTHCHECK` sur `/actuator/health`.
+
+Publication : `docker login -u dybala10`, puis [docker-push.ps1](docker-push.ps1) (build, puis push de chaque image avec sa version et `latest`). Versions : `1.0.0` = conteneurisation ; `1.1.0` = sécurité Keycloak (api-gateway, marketplace-service, frontend) ; `1.2.0` = Config Server (api-gateway, marketplace-service ; `config-server` en `1.0.0`).
+
+### docker compose ([docker-compose.yml](docker-compose.yml))
+
+| Exigence | Réalisation |
+|---|---|
+| Une base par microservice | `course-db`, `journey-db`, `marketplace-db` (MySQL 8, une base par conteneur) |
+| Même réseau | Tous les conteneurs sont sur le réseau bridge `learnhub-net` et se joignent par leur nom (`eureka1`, `rabbitmq`, `api-gateway`…) |
+| Un volume par conteneur | Bases : `/var/lib/mysql` ; RabbitMQ : `/var/lib/rabbitmq` ; Mailpit : `/data` ; services Java : `/app/logs` ; front : `/var/log/nginx` (15 volumes nommés) |
+| Ordre de lancement | `depends_on` + `condition: service_healthy` : bases, RabbitMQ et Mailpit → Eureka 1 et 2 → instance 1 de chaque service → instance 2 → Gateway → front |
+| Communication | Synchrone : OpenFeign via Eureka (marketplace → course, marketplace → learning-journey). Asynchrone : RabbitMQ (`course.published`, expiration des commandes, facture par e-mail). Front → nginx → Gateway → services |
+| Plusieurs instances | 2 Eureka, 2 course-service, 2 learning-journey-service, 2 marketplace-service |
+
+**Load balancing** (configuré dans la Gateway) : marketplace = **Weighted 3:1**, course = **Random**, learning-journey = **Round Robin**. La Gateway ajoute l'en-tête `X-Served-By` à chaque réponse, avec l'instance Eureka qui a répondu (`course-service:course-2`…). La page **Load balancing** du front envoie N requêtes et affiche la répartition.
+
+Seuls ces ports sont publiés sur la machine ; les microservices ne sont joignables que par la Gateway :
+
+| URL | Service |
+|---|---|
+| http://localhost:4200 | Front |
+| http://localhost:8080 | API Gateway (Swagger unifié : `/swagger-ui.html`) |
+| http://localhost:8761 · http://localhost:8762 | Eureka 1 et 2 |
+| http://localhost:8888 | Config Server (ex. `/marketplace-service/default`) |
+| http://localhost:15673 | RabbitMQ (guest / guest) : 15672 et 5672 restent au RabbitMQ installé sous Windows |
+| http://localhost:8025 | Mailpit (factures envoyées par e-mail) |
+| http://localhost:8180 | Keycloak (console : admin / admin, realm `learnhub`) |
+
+```bash
+docker compose up -d --build     # construire et lancer (environ 2,7 Go de RAM)
+docker compose ps                # état et santé des 15 conteneurs
+docker compose logs -f marketplace-service-1
+docker compose down              # arrêter (les volumes, donc les données, sont conservés)
+```
+
+### Captures (pile Docker)
+
+| 15 conteneurs « healthy », images Docker Hub, 15 volumes | Eureka 1 : 2 instances par microservice, réplique eureka2 |
+|---|---|
+| ![docker compose ps](Documentation/Captures/docker-compose-ps.png) | ![Eureka](Documentation/Captures/docker-eureka-8761.png) |
+
+| RabbitMQ (conteneur) : files, 2 consommateurs, DLQ | Front : load balancing Weighted 3:1 mesuré (X-Served-By) |
+|---|---|
+| ![RabbitMQ](Documentation/Captures/docker-rabbitmq.png) | ![Load balancing](Documentation/Captures/docker-front-load-balancing.png) |
+
+| Front : accueil, chaque service vérifié via la Gateway | Front : bibliothèque (marketplace + course + learning-journey) |
+|---|---|
+| ![Accueil](Documentation/Captures/docker-front-accueil.png) | ![Bibliothèque](Documentation/Captures/docker-front-bibliotheque.png) |
+
+Tests sur la pile Docker : Postman dossier 5 → **37/37**, dossier 6 (expiration 2 min plus tard) → **3/3**.
+Après un redémarrage complet de Docker, attendre environ une minute : les caches Eureka des services se mettent à jour avec les nouvelles adresses des conteneurs.
+
+### Front ([Frontend/learnhub-client](Frontend/learnhub-client))
+
+Application Angular 18 (composants standalone, signals). Elle n'appelle **que la Gateway** : en Docker, nginx relaie `/api/**` au conteneur `api-gateway:8080` ; avec `npm start`, [proxy.conf.json](Frontend/learnhub-client/proxy.conf.json) relaie vers `localhost:8080`. L'utilisateur se connecte avec **Keycloak** (page de connexion, nginx relaie `/realms/**` au conteneur `keycloak`) ; chaque appel part avec `Authorization: Bearer <jeton>`. Le sélecteur en haut à droite change de compte de démonstration.
+
+| Page | Microservices consommés |
+|---|---|
+| Accueil | Vérifie en direct course, learning-journey et marketplace, avec l'instance qui répond |
+| Catalogue | course-service : cours publiés et à venir, création, prix, publication ; achat et liste d'attente (marketplace) |
+| Mon parcours | learning-journey-service : inscriptions, progression leçon par leçon |
+| Inter-services | Les 7 fonctionnalités du marketplace : bibliothèque, garde-prix et paiement, remboursement, liste d'attente et expiration, rapport formateur |
+| Back office | marketplace-service : tableau de bord, commandes, transactions, factures |
+| Load balancing | N requêtes vers un service, répartition par instance (`X-Served-By`) |
+
+---
+
+## ⚙️ Config Server : configuration centralisée
+
+Le **Config Server** ([Backend/config-server](Backend/config-server), port **8888**, Spring Cloud Config en mode *native*) sert la configuration de **marketplace-service** et de l'**API Gateway**. Il s'enregistre dans Eureka (`CONFIG-SERVER`).
+
+![Config Server](Documentation/Captures/config-server.png)
+
+### 1. Fichiers servis ([config-repo](Backend/config-server/src/main/resources/config-repo))
+
+| Fichier | Lu par | Contenu |
+|---|---|---|
+| [application.yml](Backend/config-server/src/main/resources/config-repo/application.yml) | tous les clients | Signal de vie Eureka, `info.config.*` (preuve dans `/actuator/info`) |
+| [marketplace-service.yml](Backend/config-server/src/main/resources/config-repo/marketplace-service.yml) | marketplace-service | **Paramètres métier** : devise, politique de remboursement, part formateur, délai d'expiration des commandes, expéditeur des factures, niveaux de logs |
+| [api-gateway.yml](Backend/config-server/src/main/resources/config-repo/api-gateway.yml) | api-gateway | Délais d'appel vers les microservices (`httpclient`), niveau de logs |
+
+Ces paramètres ne sont plus dans l'`application.yml` des services. Chaque client déclare seulement :
+
+```yaml
+spring:
+  config:
+    import: "optional:configserver:${CONFIG_SERVER_URL:http://localhost:8888}"   # Docker : http://config-server:8888
+```
+
+`optional:` : si le Config Server est éteint, le service démarre quand même avec les valeurs par défaut du code (`@Value("${marketplace.refund.window-days:14}")`). Dans docker compose, le marketplace et la Gateway attendent que le Config Server soit *healthy*.
+
+### 2. Changer un paramètre sans redémarrer
+
+`RefundPolicyService` est en `@RefreshScope`. Dans Docker, le dossier `config-repo` du projet est monté dans le conteneur : on modifie le fichier, puis on demande à chaque instance de relire sa configuration. `POST /actuator/refresh` (comme tout `POST /actuator/**`) exige un jeton **ADMIN** : 401 sans jeton, 403 avec un jeton STUDENT.
+
+```powershell
+# 1. Dans config-repo/marketplace-service.yml : window-days: 14  ->  7
+# 2. Relire la configuration sur les 2 instances (jeton ADMIN)
+$admin = (Invoke-RestMethod -Method Post http://localhost:8180/realms/learnhub/protocol/openid-connect/token `
+  -Body @{ grant_type='password'; client_id='learnhub-front'; username='admin'; password='admin' }).access_token
+foreach ($c in 'learnhub-marketplace-1','learnhub-marketplace-2') {
+  docker exec $c wget -qO- --post-data= --header=Content-Type:application/json "--header=Authorization: Bearer $admin" http://localhost:8085/actuator/refresh
+}   # réponse : ["marketplace.refund.window-days"]
+# 3. GET /api/orders/{id}/refund-quote renvoie refundWindowDays = 7
+```
+
+Résultat mesuré : 14 jours avant, toujours 14 après la seule modification du fichier, **7 sur les deux instances après le refresh**, sans redémarrage.
+
+Postman ([LearnHub-Gateway](Backend/api-gateway/postman/LearnHub-Gateway.postman_collection.json)) : dossier **8. Config Server** → 11/11 (santé, configuration servie au marketplace et à la Gateway, `info.config` chargé par la Gateway).
+
+## 🔐 Sécurité Keycloak : jetons JWT, rôles et propagation
+
+Keycloak (conteneur `keycloak`, http://localhost:8180) émet les jetons. La **Gateway** et **marketplace-service** sont des *resource servers* OAuth2 : ils vérifient la signature, l'émetteur et l'expiration de chaque jeton. course-service et learning-journey-service sont protégés par la Gateway (aucune requête n'y arrive sans jeton valide).
+
+### 1. Conteneur et realm
+
+- [docker-compose.yml](docker-compose.yml) : service `keycloak` (`quay.io/keycloak/keycloak:24.0`, `start-dev --import-realm`), volume `keycloak-data`, healthcheck sur `/health/ready`. La Gateway, les deux instances du marketplace et le front attendent que Keycloak soit **healthy**.
+- [keycloak/realm-export.json](keycloak/realm-export.json), importé au premier lancement :
+
+| Élément | Valeur |
+|---|---|
+| Realm | `learnhub` (jeton valable 1 h) |
+| Client | `learnhub-front` : public, *Direct access grants* et *Standard flow* activés |
+| Rôles du realm | `STUDENT`, `INSTRUCTOR`, `ADMIN` |
+| Claims ajoutés | `learnhub_user_id` (identifiant métier) et `student_id` (id numérique de learning-journey), issus d'attributs utilisateur |
+| Comptes (mot de passe = nom) | `etudiant1` (STUDENT, id 1) · `etudiant2` (STUDENT, id 2) · `formateur` (INSTRUCTOR, instructor-001) · `admin` (ADMIN) |
+
+### 2. Émetteur (claim `iss`) sans modifier le fichier hosts
+
+Un jeton n'est accepté que si son `iss` correspond à l'émetteur attendu. Keycloak est lancé avec `KC_HOSTNAME_URL=http://localhost:8180` : `iss` vaut **toujours** `http://localhost:8180/realms/learnhub`, que le jeton soit demandé par le navigateur, Postman ou nginx. Les services, eux, lisent les clés publiques dans le réseau Docker :
+
+```yaml
+spring.security.oauth2.resourceserver.jwt:
+  issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/learnhub}                                   # valeur attendue de iss
+  jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8180/realms/learnhub/protocol/openid-connect/certs}     # Docker : http://keycloak:8080/...
+```
+
+### 3. Code ajouté
+
+| Fichier | Rôle |
+|---|---|
+| [gateway/security/SecurityConfig.java](Backend/api-gateway/src/main/java/tn/esprit/learnhub/gateway/security/SecurityConfig.java) | WebFlux (`@EnableWebFluxSecurity`) : `/api/**` authentifié, règles par rôle (back office = ADMIN, écriture de cours = INSTRUCTOR ou ADMIN), Actuator et Swagger publics, erreurs 401/403 en JSON |
+| [gateway/security/JwtIdentityHeadersFilter.java](Backend/api-gateway/src/main/java/tn/esprit/learnhub/gateway/security/JwtIdentityHeadersFilter.java) | Supprime les en-têtes `X-User-*` envoyés par le client et les recrée à partir du jeton (`X-User-Id`, `X-User-Roles`, `X-User-Email`, `X-Student-Id`) |
+| [marketplace/security/SecurityConfig.java](Backend/marketplace-service/src/main/java/tn/esprit/learnhub/marketplace/security/SecurityConfig.java) | Servlet (`@EnableWebSecurity`), sans session : mêmes règles, revérifiées dans le service (défense en profondeur) |
+| `KeycloakRoleConverter` (Gateway et marketplace) | `realm_access.roles` → autorités `ROLE_*` : `hasRole("ADMIN")` fonctionne |
+| [marketplace/config/CurrentUserArgumentResolver.java](Backend/marketplace-service/src/main/java/tn/esprit/learnhub/marketplace/config/CurrentUserArgumentResolver.java) | L'identité des contrôleurs vient des claims du jeton |
+| [marketplace/security/FeignAuthConfig.java](Backend/marketplace-service/src/main/java/tn/esprit/learnhub/marketplace/security/FeignAuthConfig.java) | **Appels synchrones** : `RequestInterceptor` Feign qui recopie `Authorization: Bearer`. Le pool du circuit breaker est enveloppé dans `DelegatingSecurityContextExecutorService`, sinon le jeton serait perdu en changeant de thread |
+| [marketplace/security/RabbitJwtPropagation.java](Backend/marketplace-service/src/main/java/tn/esprit/learnhub/marketplace/security/RabbitJwtPropagation.java) | **Appels asynchrones** : le jeton part dans l'en-tête AMQP `Authorization` du message ; le consommateur le revalide avec le même `JwtDecoder` et s'exécute avec l'identité de l'utilisateur |
+| [Frontend/.../core/identity.ts](Frontend/learnhub-client/src/app/core/identity.ts) | Connexion (grant password), jeton dans chaque appel `/api`, retour à la connexion sur 401 |
+
+### 4. Obtenir un jeton et tester les droits
+
+```powershell
+$t = (Invoke-RestMethod -Method Post http://localhost:8180/realms/learnhub/protocol/openid-connect/token `
+      -Body @{ grant_type='password'; client_id='learnhub-front'; username='etudiant1'; password='etudiant1' }).access_token
+curl.exe -i http://localhost:8080/api/orders/my                                    # 401 sans jeton
+curl.exe -i http://localhost:8080/api/orders/my    -H "Authorization: Bearer $t"   # 200
+curl.exe -i http://localhost:8080/api/orders/stats -H "Authorization: Bearer $t"   # 403 (ADMIN exigé)
+```
+
+| Appel | Attendu | Obtenu |
+|---|---|---|
+| Sans jeton / jeton falsifié | 401 | 401 |
+| Jeton STUDENT : lecture, achat, bibliothèque (Feign) | 200 / 201 | 200 / 201 |
+| Jeton STUDENT : statistiques ADMIN, même avec `X-User-Roles: ADMIN` falsifié | 403 | 403 |
+| Jeton STUDENT : créer un cours | 403 | 403 |
+| Jeton ADMIN : statistiques | 200 | 200 |
+
+Postman ([LearnHub-Gateway](Backend/api-gateway/postman/LearnHub-Gateway.postman_collection.json)) : un script de collection demande le jeton du bon compte avant chaque appel `/api`. Dossier **7. Sécurité Keycloak** → 19/19 ; dossier 5 (communication inter-services) → 37/37.
+
+### 5. Captures
+
+| Jeton d'etudiant1 et droits testés via la Gateway | Console Keycloak : comptes du realm learnhub |
+|---|---|
+| ![Tests Keycloak](Documentation/Captures/keycloak-tests.png) | ![Utilisateurs](Documentation/Captures/keycloak-console-users.png) |
+
+| Front : connexion Keycloak | Front connecté (jeton STUDENT) : bibliothèque via la Gateway |
+|---|---|
+| ![Connexion](Documentation/Captures/keycloak-front-login.png) | ![Connecté](Documentation/Captures/keycloak-front-connecte.png) |
 
 ---
 

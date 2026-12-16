@@ -1,15 +1,15 @@
 # =====================================================================
 #  Test des droits Keycloak sur course-service, via la Gateway (port 8080).
-#  Prérequis : docker compose up -d  +  "127.0.0.1 keycloak" dans le fichier hosts.
+#  Prérequis : docker compose up -d (realm learnhub du groupe, Keycloak sur http://localhost:8180).
 #  Utilisation : powershell -ExecutionPolicy Bypass -File .\test-securite-keycloak.ps1
 # =====================================================================
 $ErrorActionPreference = 'Stop'
-$kc = 'http://keycloak:8180/realms/learnhub/protocol/openid-connect/token'
+$kc = 'http://localhost:8180/realms/learnhub/protocol/openid-connect/token'
 $gw = 'http://localhost:8080'
 
 function Get-Token($user, $pass) {
     (Invoke-RestMethod -Method Post $kc -Body @{
-        grant_type = 'password'; client_id = 'learnhub-client'; username = $user; password = $pass }).access_token
+        grant_type = 'password'; client_id = 'learnhub-front'; username = $user; password = $pass }).access_token
 }
 
 function Test-Call($label, $method, $url, $token, $expected) {
@@ -27,8 +27,8 @@ function Test-Call($label, $method, $url, $token, $expected) {
 }
 
 Write-Host "Obtention des jetons (realm learnhub)..." -ForegroundColor Cyan
-$student = Get-Token 'student1' 'password'
-$instr = Get-Token 'instructor1' 'password'
+$student = Get-Token 'etudiant1' 'etudiant1'
+$instr = Get-Token 'formateur' 'formateur'
 $admin = Get-Token 'admin' 'admin'
 
 $payload = ($student.Split('.')[1].Replace('-', '+').Replace('_', '/'))
@@ -47,7 +47,8 @@ try {
 } catch { Write-Warning "Création du cours temporaire impossible : $($_.Exception.Message)" }
 
 $results = @(
-    Test-Call 'Catalogue public' GET '/api/courses' $null 200
+    Test-Call 'Sans jeton (Gateway)' GET '/api/courses' $null 401
+    Test-Call 'STUDENT - catalogue' GET '/api/courses' $student 200
     Test-Call 'Sans jeton' GET '/api/courses/1/health-report' $null 401
     Test-Call 'STUDENT - sync 2 MS' GET '/api/courses/1/health-report' $student 200
     Test-Call 'STUDENT - recommandations' GET '/api/courses/recommendations/s1' $student 200

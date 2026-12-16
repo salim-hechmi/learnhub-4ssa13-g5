@@ -1,279 +1,423 @@
 # =====================================================================
-#  LearnHub - 4SSA13 G5 - architecture microservices conteneurisée
-#
-#  Ordre de démarrage (depends_on + healthchecks) :
-#    1. bases de données (MySQL / MongoDB), RabbitMQ, Keycloak
-#    2. eureka1 + eureka2 (annuaire répliqué)
-#    3. microservices (course-service x2, marketplace-service)
-#    4. api-gateway (point d'accès unique, http://localhost:8080)
+#  LearnHub - pile Docker complète (4SSA13 - Groupe G5 - ESPRIT)
 #
 #  Lancement :   docker compose up -d --build
-#  Prérequis  :  ligne "127.0.0.1 keycloak" dans C:\Windows\System32\drivers\etc\hosts
-#                (le claim "iss" du jeton doit valoir http://keycloak:8180/realms/learnhub)
-#  Images DockerHub : compte nawres2004 par défaut (autre compte : $env:DOCKERHUB_USER="moncompte")
+#  Arrêt     :   docker compose down          (les volumes, donc les données, sont conservés)
+#
+#  Points d'accès publiés sur la machine (tout le reste n'est joignable que dans le réseau learnhub-net) :
+#    Front Angular ............ http://localhost:4200   (appelle les API uniquement via la Gateway)
+#    API Gateway .............. http://localhost:8080   (Swagger unifié : /swagger-ui.html)
+#    Eureka (2 instances) ..... http://localhost:8761 , http://localhost:8762
+#    Config Server ............ http://localhost:8888   (ex. /marketplace-service/default)
+#    RabbitMQ (gestion) ....... http://localhost:15673  (guest / guest)
+#    Mailpit (e-mails) ........ http://localhost:8025
+#    Keycloak ................. http://localhost:8180   (console : admin / admin ; realm learnhub)
+#
+#  Ordre de démarrage garanti par depends_on + healthcheck :
+#    1. bases MySQL, RabbitMQ, Mailpit, Keycloak (import du realm learnhub)
+#    2. Eureka 1 et 2 (répliqués entre eux), Config Server
+#    3. course-service, learning-journey-service, marketplace-service (instance 1 puis instance 2)
+#    4. API Gateway (exige un jeton Keycloak valide pour toute route /api/**)
+#    5. Front
+#
+#  Load balancing (Gateway) : marketplace = Weighted (3:1), course = Random, learning-journey = Round Robin.
+#  L'en-tête de réponse X-Served-By indique l'instance qui a répondu.
+#
+#  Sécurité (Keycloak) : la Gateway, marketplace-service et course-service sont des resource servers OAuth2.
+#  Émetteur des jetons (claim iss) : http://localhost:8180/realms/learnhub, quel que soit le chemin
+#  par lequel le jeton est demandé (KC_HOSTNAME_URL). Les services lisent les clés publiques
+#  dans le réseau Docker (http://keycloak:8080/.../certs) : aucune modification du fichier hosts.
+#
+#  Configuration centralisée (Config Server, mode native) : marketplace-service et la Gateway lisent
+#  leurs paramètres dans Backend/config-server/src/main/resources/config-repo/, dossier monté dans le
+#  conteneur. Modifier un fichier puis POST /actuator/refresh (jeton ADMIN) sur le marketplace suffit.
 # =====================================================================
 
-services:
+name: learnhub
 
+x-healthy: &healthy
+  condition: service_healthy
+
+# Mémoire : la VM Docker (WSL2) n'a que ~4 Go. Chaque JVM est plafonnée (tas = 55 % de la limite du conteneur).
+x-java-limits: &java-limits
+  mem_limit: 420m
+x-java-opts: &java-opts
+  JAVA_OPTS: -XX:MaxRAMPercentage=55 -XX:MaxMetaspaceSize=160m -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Xss512k
+  TZ: Africa/Tunis
+
+# Validation des jetons Keycloak (Gateway + marketplace-service)
+x-keycloak-env: &keycloak-env
+  KEYCLOAK_ISSUER: http://localhost:8180/realms/learnhub
+  KEYCLOAK_JWKS: http://keycloak:8080/realms/learnhub/protocol/openid-connect/certs
+
+# Configuration centralisée (marketplace-service + Gateway)
+x-config-env: &config-env
+  CONFIG_SERVER_URL: http://config-server:8888
+
+x-spring-service: &spring-service
+  <<: *java-limits
+  restart: unless-stopped
+  networks: [learnhub-net]
+  environment: &spring-env
+    <<: *java-opts
+    EUREKA_URL: http://eureka1:8761/eureka/,http://eureka2:8762/eureka/
+
+x-mysql: &mysql
+  image: mysql:8.0
+  restart: unless-stopped
+  mem_limit: 320m
+  networks: [learnhub-net]
+  # Réglages mémoire réduits : 3 bases + 9 JVM doivent tenir sur un PC portable
+  command: >-
+    --performance-schema=OFF --innodb-buffer-pool-size=32M --innodb-log-buffer-size=4M
+    --key-buffer-size=8M --max-connections=60 --skip-log-bin
+  healthcheck:
+    test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+    interval: 5s
+    timeout: 3s
+    retries: 30
+    start_period: 20s
+
+services:
   # ------------------------------------------------------------------
-  # 1. INFRASTRUCTURE
+  #  1. Infrastructure : une base MySQL par microservice, RabbitMQ, Mailpit
   # ------------------------------------------------------------------
   course-db:
-    image: mysql:8.0
-    container_name: learnhub-course-mysql
+    <<: *mysql
+    container_name: learnhub-course-db
     environment:
-      MYSQL_ROOT_PASSWORD: root
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-learnhub}
       MYSQL_DATABASE: learnhub_course_db
-    ports:
-      - "3307:3306"
     volumes:
-      - course_data:/var/lib/mysql
-    networks: [learnhub-net]
-    healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-
-  marketplace-db:
-    image: mysql:8.0
-    container_name: learnhub-marketplace-mysql
-    environment:
-      MYSQL_ROOT_PASSWORD: root
-      MYSQL_DATABASE: db_marketplace
-    ports:
-      - "3310:3306"
-    volumes:
-      - marketplace_data:/var/lib/mysql
-    networks: [learnhub-net]
-    healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-
-  # Bases des autres microservices de l'équipe (prêtes pour leurs conteneurs)
-  identity-db:
-    image: mysql:8.0
-    container_name: learnhub-identity-mysql
-    environment:
-      MYSQL_ROOT_PASSWORD: root
-      MYSQL_DATABASE: learnhub_identity_db
-    ports:
-      - "3316:3306"     # 3316 côté hôte : évite le conflit avec un MySQL local (Laragon/XAMPP) sur 3306
-    volumes:
-      - identity_data:/var/lib/mysql
-    networks: [learnhub-net]
+      - course-db-data:/var/lib/mysql
 
   journey-db:
-    image: mysql:8.0
-    container_name: learnhub-journey-mysql
+    <<: *mysql
+    container_name: learnhub-journey-db
     environment:
-      MYSQL_ROOT_PASSWORD: root
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-learnhub}
       MYSQL_DATABASE: learnhub_journey_db
-    ports:
-      - "3308:3306"
     volumes:
-      - journey_data:/var/lib/mysql
-    networks: [learnhub-net]
+      - journey-db-data:/var/lib/mysql
 
-  assessment-db:
-    image: mysql:8.0
-    container_name: learnhub-assessment-mysql
+  marketplace-db:
+    <<: *mysql
+    container_name: learnhub-marketplace-db
     environment:
-      MYSQL_ROOT_PASSWORD: root
-      MYSQL_DATABASE: learnhub_assessment_db
-    ports:
-      - "3309:3306"
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-learnhub}
+      MYSQL_DATABASE: db_marketplace
     volumes:
-      - assessment_data:/var/lib/mysql
-    networks: [learnhub-net]
-
-  learnhub-mongo:
-    image: mongo:7.0
-    container_name: learnhub-nosql-mongo
-    ports:
-      - "27017:27017"
-    volumes:
-      - mongo_data:/data/db
-    networks: [learnhub-net]
+      - marketplace-db-data:/var/lib/mysql
 
   rabbitmq:
-    image: rabbitmq:3-management
+    image: rabbitmq:3.13-management-alpine
     container_name: learnhub-rabbitmq
+    hostname: rabbitmq          # le nom de nœud RabbitMQ (et donc ses données) dépend du hostname
+    restart: unless-stopped
+    mem_limit: 300m
+    networks: [learnhub-net]
     environment:
       RABBITMQ_DEFAULT_USER: guest
       RABBITMQ_DEFAULT_PASS: guest
     ports:
-      - "5672:5672"
-      - "15672:15672"   # console http://localhost:15672 (guest/guest)
+      - "15673:15672"           # 15672 et 5672 sont déjà pris par le RabbitMQ installé sous Windows
     volumes:
-      - rabbitmq_data:/var/lib/rabbitmq
-    networks: [learnhub-net]
+      - rabbitmq-data:/var/lib/rabbitmq
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s
       timeout: 5s
-      retries: 10
+      retries: 20
+      start_period: 20s
 
-  # Keycloak sur le port 8180 (8080 = API Gateway). Même port dedans et dehors :
-  # le claim iss est identique pour les conteneurs et pour Postman (http://keycloak:8180/...).
+  mailpit:
+    image: axllent/mailpit:v1.21
+    container_name: learnhub-mailpit
+    restart: unless-stopped
+    networks: [learnhub-net]
+    environment:
+      MP_DATABASE: /data/mailpit.db
+    ports:
+      - "8025:8025"
+    volumes:
+      - mailpit-data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8025/livez"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Keycloak : serveur d'identité (OAuth2 / OpenID Connect). Au premier lancement, il importe
+  # keycloak/realm-export.json : realm learnhub, client learnhub-front, rôles STUDENT / INSTRUCTOR / ADMIN
+  # et 4 comptes de démonstration. Sa base (H2) est dans le volume keycloak-data.
   keycloak:
     image: quay.io/keycloak/keycloak:24.0
     container_name: learnhub-keycloak
-    command: ["start-dev", "--import-realm", "--http-port=8180"]
+    restart: unless-stopped
+    mem_limit: 700m
+    networks: [learnhub-net]
+    command: ["start-dev", "--import-realm"]
     environment:
       KEYCLOAK_ADMIN: admin
-      KEYCLOAK_ADMIN_PASSWORD: admin
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
       KC_HTTP_ENABLED: "true"
-      KC_HOSTNAME_STRICT: "false"
       KC_HEALTH_ENABLED: "true"
+      # Adresse publique fixe : le claim iss vaut toujours http://localhost:8180/realms/learnhub
+      KC_HOSTNAME_URL: http://localhost:8180
+      KC_HOSTNAME_STRICT: "false"
+      KC_HOSTNAME_STRICT_BACKCHANNEL: "false"
+      JAVA_OPTS_APPEND: -XX:MaxRAMPercentage=60
+      TZ: Africa/Tunis
     ports:
-      - "8180:8180"     # console http://keycloak:8180 (admin/admin) + endpoints OIDC
+      - "8180:8080"
     volumes:
-      - keycloak_data:/opt/keycloak/data
+      - keycloak-data:/opt/keycloak/data
       - ./keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
-    networks: [learnhub-net]
+    healthcheck:
+      # L'image Keycloak n'a ni curl ni wget : requête HTTP écrite à la main sur un descripteur TCP de bash
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
 
   # ------------------------------------------------------------------
-  # 2. ANNUAIRE EUREKA (2 instances répliquées)
+  #  2. Eureka : 2 serveurs répliqués (chacun s'enregistre chez l'autre)
   # ------------------------------------------------------------------
   eureka1:
+    image: dybala10/learnhub-eureka-server:1.0.0
     build: ./Backend/eureka-server
-    image: ${DOCKERHUB_USER:-nawres2004}/learnhub-eureka-server:1.0
     container_name: learnhub-eureka1
-    hostname: eureka1
-    command: ["--spring.profiles.active=peer1", "--eureka.instance.hostname=eureka1",
-              "--eureka.client.service-url.defaultZone=http://eureka2:8762/eureka/"]
+    restart: unless-stopped
+    mem_limit: 320m
+    networks: [learnhub-net]
+    environment:
+      <<: *java-opts
+      SPRING_PROFILES_ACTIVE: peer1
+      SERVER_PORT: 8761
+      EUREKA_INSTANCE_HOSTNAME: eureka1
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka2:8762/eureka/
     ports:
       - "8761:8761"
     volumes:
-      - eureka1_tmp:/tmp
-    networks: [learnhub-net]
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8761/actuator/health || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 15
+      - eureka1-logs:/app/logs
 
   eureka2:
-    build: ./Backend/eureka-server
-    image: ${DOCKERHUB_USER:-nawres2004}/learnhub-eureka-server:1.0
+    image: dybala10/learnhub-eureka-server:1.0.0
     container_name: learnhub-eureka2
-    hostname: eureka2
-    command: ["--spring.profiles.active=peer2", "--eureka.instance.hostname=eureka2",
-              "--eureka.client.service-url.defaultZone=http://eureka1:8761/eureka/"]
+    restart: unless-stopped
+    mem_limit: 320m
+    networks: [learnhub-net]
+    environment:
+      <<: *java-opts
+      SPRING_PROFILES_ACTIVE: peer2
+      SERVER_PORT: 8762
+      EUREKA_INSTANCE_HOSTNAME: eureka2
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka1:8761/eureka/
     ports:
       - "8762:8762"
     volumes:
-      - eureka2_tmp:/tmp
+      - eureka2-logs:/app/logs
+    depends_on:
+      eureka1: { condition: service_started }
+
+  # Config Server : sert config-repo/application.yml (commun) et config-repo/<service>.yml
+  config-server:
+    image: dybala10/learnhub-config-server:1.0.0
+    build: ./Backend/config-server
+    container_name: learnhub-config-server
+    restart: unless-stopped
+    mem_limit: 300m
     networks: [learnhub-net]
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8762/actuator/health || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 15
+    environment:
+      <<: *java-opts
+      EUREKA_URL: http://eureka1:8761/eureka/,http://eureka2:8762/eureka/
+      # Dossier monté ci-dessous : une modification est servie sans reconstruire l'image
+      CONFIG_REPO_LOCATION: file:/config-repo/
+    ports:
+      - "8888:8888"
+    volumes:
+      - ./Backend/config-server/src/main/resources/config-repo:/config-repo:ro
+      - config-server-logs:/app/logs
+    depends_on:
+      eureka1: { condition: service_started }
 
   # ------------------------------------------------------------------
-  # 3. MICROSERVICES
+  #  3. Microservices (2 instances chacun). L'instance 2 attend l'instance 1 :
+  #     la 1re crée les tables (ddl-auto) et les données de démo, sans course entre les deux.
   # ------------------------------------------------------------------
-  # course-service (Nawres Soua) : 2 instances -> load balancing RANDOM par la Gateway
-  course-service-1: &course-service
+  course-service-1:
+    <<: *spring-service
+    image: dybala10/learnhub-course-service:1.0.0
     build: ./Backend/course-service
-    image: ${DOCKERHUB_USER:-nawres2004}/learnhub-course-service:1.0
-    container_name: learnhub-course-service-1
-    restart: unless-stopped
+    container_name: learnhub-course-1
     environment: &course-env
-      INSTANCE_ID: course-service:1
-      MYSQL_HOST: course-db
-      MYSQL_PASSWORD: root
-      RABBITMQ_HOST: rabbitmq
-      EUREKA_URL: http://eureka1:8761/eureka/,http://eureka2:8762/eureka/
-      KEYCLOAK_ISSUER_URI: http://keycloak:8180/realms/learnhub
-    ports:
-      - "8082:8082"
+      <<: [*spring-env, *keycloak-env]   # course-service valide aussi les jetons Keycloak
+      EUREKA_INSTANCE_INSTANCEID: course-service:course-1
+      SPRING_DATASOURCE_URL: jdbc:mysql://course-db:3306/learnhub_course_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD:-learnhub}
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_JPA_SHOW_SQL: "false"
+      LOGGING_LEVEL_ORG_HIBERNATE_SQL: INFO
+      LOGGING_LEVEL_ORG_HIBERNATE_TYPE_DESCRIPTOR_SQL: INFO
     volumes:
-      - course1_tmp:/tmp
-    networks: [learnhub-net]
+      - course1-logs:/app/logs
     depends_on:
-      course-db: { condition: service_healthy }
-      rabbitmq: { condition: service_healthy }
-      eureka1: { condition: service_healthy }
-      eureka2: { condition: service_healthy }
-      keycloak: { condition: service_started }
+      course-db: *healthy
+      rabbitmq: *healthy
+      eureka1: *healthy
+      eureka2: *healthy
 
   course-service-2:
-    <<: *course-service
-    container_name: learnhub-course-service-2
+    <<: *spring-service
+    image: dybala10/learnhub-course-service:1.0.0
+    container_name: learnhub-course-2
     environment:
       <<: *course-env
-      INSTANCE_ID: course-service:2
-    ports:
-      - "8092:8082"
+      EUREKA_INSTANCE_INSTANCEID: course-service:course-2
     volumes:
-      - course2_tmp:/tmp
-
-  # marketplace-service (Selim Hechmi) : consomme le prix des cours (Feign) et publie payment.completed / order.refunded
-  marketplace-service:
-    build: ./Backend/marketplace-service
-    image: ${DOCKERHUB_USER:-nawres2004}/learnhub-marketplace-service:1.0
-    container_name: learnhub-marketplace-service
-    restart: unless-stopped
-    environment:
-      MYSQL_HOST: marketplace-db
-      MYSQL_PASSWORD: root
-      RABBITMQ_HOST: rabbitmq
-      EUREKA_URL: http://eureka1:8761/eureka/,http://eureka2:8762/eureka/
-    ports:
-      - "8085:8085"
-    volumes:
-      - marketplace_tmp:/tmp
-    networks: [learnhub-net]
+      - course2-logs:/app/logs
     depends_on:
-      marketplace-db: { condition: service_healthy }
-      rabbitmq: { condition: service_healthy }
-      eureka1: { condition: service_healthy }
-      eureka2: { condition: service_healthy }
-      keycloak: { condition: service_started }
+      course-service-1: *healthy
+
+  learning-journey-service-1:
+    <<: *spring-service
+    image: dybala10/learnhub-learning-journey-service:1.0.0
+    build: ./Backend/learning-journey-service
+    container_name: learnhub-journey-1
+    environment: &journey-env
+      <<: *spring-env
+      EUREKA_INSTANCE_INSTANCEID: learning-journey-service:journey-1
+      SPRING_DATASOURCE_URL: jdbc:mysql://journey-db:3306/learnhub_journey_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD:-learnhub}
+      SPRING_JPA_SHOW_SQL: "false"
+    volumes:
+      - journey1-logs:/app/logs
+    depends_on:
+      journey-db: *healthy
+      eureka1: *healthy
+      eureka2: *healthy
+
+  learning-journey-service-2:
+    <<: *spring-service
+    image: dybala10/learnhub-learning-journey-service:1.0.0
+    container_name: learnhub-journey-2
+    environment:
+      <<: *journey-env
+      EUREKA_INSTANCE_INSTANCEID: learning-journey-service:journey-2
+    volumes:
+      - journey2-logs:/app/logs
+    depends_on:
+      learning-journey-service-1: *healthy
+
+  # Le marketplace appelle course-service et learning-journey (OpenFeign via Eureka)
+  # et échange avec RabbitMQ (course.published, expiration des commandes, e-mails de facture)
+  marketplace-service-1:
+    <<: *spring-service
+    image: dybala10/learnhub-marketplace-service:1.2.0
+    build: ./Backend/marketplace-service
+    container_name: learnhub-marketplace-1
+    environment: &marketplace-env
+      <<: [*spring-env, *keycloak-env, *config-env]
+      SPRING_PROFILES_ACTIVE: integration
+      EUREKA_INSTANCE_INSTANCEID: marketplace-service:marketplace-1
+      INSTANCE_WEIGHT: 3
+      MYSQL_HOST: marketplace-db
+      MYSQL_PASSWORD: ${MYSQL_ROOT_PASSWORD:-learnhub}
+      RABBITMQ_HOST: rabbitmq
+      MAIL_HOST: mailpit
+      ORDER_EXPIRATION_DELAY: ${ORDER_EXPIRATION_DELAY:-2m}
+    volumes:
+      - marketplace1-logs:/app/logs
+    depends_on:
+      marketplace-db: *healthy
+      rabbitmq: *healthy
+      mailpit: *healthy
+      keycloak: *healthy
+      config-server: *healthy
+      course-service-1: *healthy
+      learning-journey-service-1: *healthy
+
+  marketplace-service-2:
+    <<: *spring-service
+    image: dybala10/learnhub-marketplace-service:1.2.0
+    container_name: learnhub-marketplace-2
+    environment:
+      <<: *marketplace-env
+      EUREKA_INSTANCE_INSTANCEID: marketplace-service:marketplace-2
+      INSTANCE_WEIGHT: 1
+    volumes:
+      - marketplace2-logs:/app/logs
+    depends_on:
+      marketplace-service-1: *healthy
 
   # ------------------------------------------------------------------
-  # 4. API GATEWAY : seul point d'entrée (Postman, frontend)
+  #  4. API Gateway : point d'accès unique (routage lb:// via Eureka, circuit breaker, Swagger unifié)
   # ------------------------------------------------------------------
   api-gateway:
+    <<: *spring-service
+    image: dybala10/learnhub-api-gateway:1.2.0
     build: ./Backend/api-gateway
-    image: ${DOCKERHUB_USER:-nawres2004}/learnhub-api-gateway:1.0
-    container_name: learnhub-api-gateway
-    restart: unless-stopped
+    container_name: learnhub-gateway
     environment:
-      EUREKA_URL: http://eureka1:8761/eureka/,http://eureka2:8762/eureka/
+      <<: [*spring-env, *keycloak-env, *config-env]
+      FRONT_ORIGINS: http://localhost:4200
     ports:
       - "8080:8080"
     volumes:
-      - gateway_tmp:/tmp
-    networks: [learnhub-net]
+      - gateway-logs:/app/logs
     depends_on:
-      eureka1: { condition: service_healthy }
-      eureka2: { condition: service_healthy }
-      keycloak: { condition: service_started }
-      course-service-1: { condition: service_started }
-      marketplace-service: { condition: service_started }
+      keycloak: *healthy
+      config-server: *healthy
+      eureka1: *healthy
+      eureka2: *healthy
+      course-service-1: *healthy
+      learning-journey-service-1: *healthy
+      marketplace-service-1: *healthy
+
+  # ------------------------------------------------------------------
+  #  5. Front Angular (nginx) : /api/** est relayé à la Gateway, jamais aux microservices
+  # ------------------------------------------------------------------
+  frontend:
+    image: dybala10/learnhub-frontend:1.1.0
+    build: ./Frontend/learnhub-client
+    container_name: learnhub-frontend
+    restart: unless-stopped
+    networks: [learnhub-net]
+    environment:
+      GATEWAY_URL: http://api-gateway:8080
+      # Connexion : le front demande ses jetons à Keycloak via nginx (/realms/**)
+      KEYCLOAK_URL: http://keycloak:8080
+    ports:
+      - "4200:80"
+    volumes:
+      - frontend-logs:/var/log/nginx
+    depends_on:
+      api-gateway: *healthy
+      keycloak: *healthy
 
 networks:
   learnhub-net:
+    name: learnhub-net
     driver: bridge
 
 volumes:
-  identity_data:
-  course_data:
-  journey_data:
-  assessment_data:
-  marketplace_data:
-  mongo_data:
-  rabbitmq_data:
-  keycloak_data:
-  eureka1_tmp:
-  eureka2_tmp:
-  course1_tmp:
-  course2_tmp:
-  marketplace_tmp:
-  gateway_tmp:
+  course-db-data:
+  journey-db-data:
+  marketplace-db-data:
+  rabbitmq-data:
+  mailpit-data:
+  keycloak-data:
+  eureka1-logs:
+  eureka2-logs:
+  config-server-logs:
+  course1-logs:
+  course2-logs:
+  journey1-logs:
+  journey2-logs:
+  marketplace1-logs:
+  marketplace2-logs:
+  gateway-logs:
+  frontend-logs:

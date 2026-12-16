@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LearnHub — Back office Learning Journey</title>
+<style>
+  :root{--bg:#020617;--panel:#0f172a;--panel2:#0b1224;--line:#1e293b;--text:#e2e8f0;--muted:#94a3b8;
+        --blue:#2563eb;--green:#34d399;--amber:#fbbf24;--red:#f87171}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:16px}
+  .wrap{max-width:1200px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px}
+  .pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600}
+  .pill.blue{background:#2563eb22;color:#60a5fa;border:1px solid #2563eb55}
+  .pill.green{background:#10b98122;color:var(--green);border:1px solid #10b98155}
+  .pill.mono{font-family:ui-monospace,Consolas,monospace}
+  h1{margin:6px 0 2px;font-size:24px}
+  h2{margin:6px 0 2px;font-size:20px}
+  .muted{color:var(--muted);font-size:13px}
+  .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+  .tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  input,select{background:#020617;border:1px solid #334155;border-radius:10px;color:var(--text);padding:8px 12px;font:inherit}
+  input:focus,select:focus{outline:none;border-color:var(--blue)}
+  input[readonly]{opacity:.6}
+  button{font:inherit;cursor:pointer;border:0;border-radius:10px;padding:8px 14px;font-weight:700}
+  .primary{background:var(--blue);color:#fff}.primary:hover{background:#3b82f6}
+  .ghost{background:#1e293b;color:#cbd5e1}.ghost:hover{background:#334155}
+  .edit{background:#1e293b;color:#60a5fa;padding:5px 10px;font-size:12px}
+  .ok{background:#10b98122;color:var(--green);padding:5px 10px;font-size:12px;border:1px solid #10b98144}
+  .del{background:#ef444422;color:var(--red);padding:5px 10px;font-size:12px;border:1px solid #ef444444}
+  .tablebox{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--panel2);margin-top:16px}
+  table{width:100%;border-collapse:collapse;min-width:820px}
+  th{background:var(--panel);color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em;text-align:left;padding:12px 16px;border-bottom:1px solid var(--line)}
+  td{padding:14px 16px;border-bottom:1px solid #1e293b99;vertical-align:middle}
+  tr:last-child td{border-bottom:0}
+  tr:hover td{background:#0f172a99}
+  .id{font-family:ui-monospace,Consolas,monospace;color:var(--muted);font-weight:700}
+  .name{font-weight:600}
+  .sub{color:var(--muted);font-size:12px}
+  .prog{display:flex;align-items:center;gap:10px;min-width:150px}
+  .track{flex:1;height:8px;background:#1e293b;border-radius:999px;overflow:hidden}
+  .fill{height:100%;background:linear-gradient(90deg,#3b82f6,#34d399);border-radius:999px}
+  .st{padding:2px 8px;border-radius:6px;font-size:11px;font-weight:700;border:1px solid}
+  .st.ACTIVE{background:#10b98115;color:var(--green);border-color:#10b98140}
+  .st.COMPLETED{background:#334155;color:#e2e8f0;border-color:#64748b}
+  .st.PAUSED{background:#f59e0b15;color:var(--amber);border-color:#f59e0b40}
+  .actions{white-space:nowrap;text-align:right}
+  .actions button{margin-left:6px}
+  .empty{text-align:center;color:var(--muted);padding:32px}
+  .foot{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:12px;font-size:12px;color:var(--muted)}
+  .modal{position:fixed;inset:0;background:#020617cc;display:none;align-items:center;justify-content:center;padding:16px;z-index:10}
+  .modal.open{display:flex}
+  .box{background:var(--panel);border:1px solid #334155;border-radius:16px;width:100%;max-width:480px;padding:22px}
+  .box h3{margin:0 0 14px;font-size:17px}
+  label{display:block;font-weight:600;font-size:12px;color:#cbd5e1;margin:10px 0 4px}
+  .box input,.box select{width:100%}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .btns{display:flex;justify-content:flex-end;gap:8px;margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
+  #toast{position:fixed;right:20px;bottom:20px;max-width:360px;background:var(--panel);border:1px solid #10b98166;color:#6ee7b7;padding:12px 16px;border-radius:12px;font-weight:700;font-size:13px;opacity:0;transform:translateY(20px);transition:.25s;pointer-events:none;z-index:20}
+  #toast.show{opacity:1;transform:none}
+  #toast.err{border-color:#ef444466;color:var(--red)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="card">
+    <span class="pill blue">Gestion CRUD par microservice</span>
+    <span class="muted">&nbsp;Database-per-Service • API REST</span>
+    <h1>⚡ LearnHub — Back office Learning Journey</h1>
+    <div class="muted">Opérations Create, Read, Update, Delete sur les inscriptions, branchées sur l'API réelle du service.</div>
+  </header>
+
+  <main class="card">
+    <div class="bar">
+      <div>
+        <span class="pill blue mono">:8083</span>
+        <span class="pill green">MySQL (learnhub_journey_db)</span>
+        <h2>Learning Journey</h2>
+        <div class="muted">Entité principale : <code>Enrollment</code> • Contrôleur : <code>EnrollmentController</code> • <code>/api/enrollments</code></div>
+      </div>
+      <div class="tools">
+        <input id="search" placeholder="🔍 Rechercher…" style="width:230px">
+        <select id="filter">
+          <option value="">Tous les statuts</option>
+          <option>ACTIVE</option><option>COMPLETED</option><option>PAUSED</option>
+        </select>
+        <button class="primary" id="btnNew">+ Inscrire un étudiant</button>
+      </div>
+    </div>
+
+    <div class="tablebox">
+      <table>
+        <thead><tr>
+          <th>ID</th><th>Étudiant</th><th>Cours rattaché</th><th>Progression</th>
+          <th>Dernier accès</th><th>Statut</th><th style="text-align:right">Actions</th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div class="foot">
+      <span id="count">—</span>
+      <span>Les données viennent directement de MySQL via l'API REST.</span>
+    </div>
+  </main>
+</div>
+
+<div class="modal" id="modal">
+  <div class="box">
+    <h3 id="mTitle">Inscrire un étudiant</h3>
+    <form id="form">
+      <div class="row2">
+        <div><label>ID étudiant</label><input name="studentId" type="number" min="1" required></div>
+        <div><label>Nom de l'étudiant</label><input name="studentName" placeholder="Ex : Mohamed Aziz BEN MAMI"></div>
+      </div>
+      <div class="row2">
+        <div><label>ID cours</label><input name="courseId" type="number" min="1" required></div>
+        <div><label>Titre du cours</label><input name="courseTitle" placeholder="Ex : Architecture Distribuée"></div>
+      </div>
+      <div class="row2">
+        <div><label>Nombre de leçons</label><input name="totalLessons" type="number" min="0" value="0" required></div>
+        <div><label>Statut</label>
+          <select name="status"><option>ACTIVE</option><option>COMPLETED</option><option>PAUSED</option></select>
+        </div>
+      </div>
+      <div class="btns">
+        <button type="button" class="ghost" id="btnCancel">Annuler</button>
+        <button type="submit" class="primary" id="btnSave">Enregistrer (POST)</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+const API = '/api/enrollments';
+let data = [];
+let editingId = null;
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+async function api(path = '', opt = {}) {
+  const r = await fetch(API + path, { headers: { 'Content-Type': 'application/json' }, ...opt });
+  if (!r.ok) {
+    let m = r.status + ' ' + r.statusText;
+    try { const j = await r.json(); if (j.error) m = r.status + ' — ' + j.error; } catch (_) {}
+    throw new Error(m);
+  }
+  return r.status === 204 ? null : r.json();
+}
+
+function toast(msg, isErr = false) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = 'show' + (isErr ? ' err' : '');
+  clearTimeout(toast.h);
+  toast.h = setTimeout(() => t.className = '', 3200);
+}
+
+function ago(iso) {
+  if (!iso) return '—';
+  const s = (Date.now() - new Date(iso)) / 1000;
+  if (s < 60) return "À l'instant";
+  const m = s / 60; if (m < 60) return `Il y a ${Math.floor(m)} min`;
+  const h = m / 60; if (h < 24) return `Il y a ${Math.floor(h)} h`;
+  const d = Math.floor(h / 24);
+  return d === 1 ? 'Hier' : `Il y a ${d} j`;
+}
+
+async function load() {
+  try {
+    data = await api();
+    render();
+  } catch (e) {
+    $('#rows').innerHTML = `<tr><td colspan="7" class="empty">Impossible de joindre l'API. Le service tourne-t-il sur le port 8083 ?<br><span class="sub">${esc(e.message)}</span></td></tr>`;
+    $('#count').textContent = '—';
+  }
+}
+
+function render() {
+  const q = $('#search').value.trim().toLowerCase();
+  const f = $('#filter').value;
+  const list = data.filter(e =>
+    (!f || e.status === f) &&
+    (!q || Object.values(e).some(v => String(v ?? '').toLowerCase().includes(q)))
+  );
+  $('#rows').innerHTML = list.length ? list.map(e => `
+    <tr>
+      <td class="id">#${e.id}</td>
+      <td><div class="name">${esc(e.studentName || 'Étudiant #' + e.studentId)}</div><div class="sub">ID ${e.studentId}</div></td>
+      <td><div class="name">${esc(e.courseTitle || 'Cours #' + e.courseId)}</div><div class="sub">ID ${e.courseId} • ${e.totalLessons} leçons</div></td>
+      <td><div class="prog"><div class="track"><div class="fill" style="width:${e.progressPercent}%"></div></div><b>${e.progressPercent}%</b></div></td>
+      <td>${ago(e.lastAccessAt || e.enrolledAt)}</td>
+      <td><span class="st ${e.status}">${e.status}</span></td>
+      <td class="actions">
+        <button class="ok" data-a="lesson" data-id="${e.id}">✓ Leçon</button>
+        <button class="edit" data-a="edit" data-id="${e.id}">✏️ Modifier</button>
+        <button class="del" data-a="del" data-id="${e.id}">🗑️ Supprimer</button>
+      </td>
+    </tr>`).join('')
+    : `<tr><td colspan="7" class="empty">Aucune inscription trouvée.</td></tr>`;
+  $('#count').textContent = `Affichage de ${list.length} élément(s) sur ${data.length}`;
+}
+
+function openModal(e) {
+  editingId = e ? e.id : null;
+  const f = $('#form');
+  f.reset();
+  $('#mTitle').textContent = e ? `Modifier l'inscription #${e.id}` : 'Inscrire un étudiant';
+  $('#btnSave').textContent = e ? 'Mettre à jour (PUT)' : 'Enregistrer (POST)';
+  f.studentId.readOnly = f.courseId.readOnly = !!e;
+  if (e) {
+    f.studentId.value = e.studentId; f.studentName.value = e.studentName || '';
+    f.courseId.value = e.courseId;   f.courseTitle.value = e.courseTitle || '';
+    f.totalLessons.value = e.totalLessons; f.status.value = e.status;
+  }
+  $('#modal').classList.add('open');
+}
+const closeModal = () => $('#modal').classList.remove('open');
+
+$('#form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const f = ev.target;
+  const body = {
+    studentId: Number(f.studentId.value), studentName: f.studentName.value.trim() || null,
+    courseId: Number(f.courseId.value),   courseTitle: f.courseTitle.value.trim() || null,
+    totalLessons: Number(f.totalLessons.value), status: f.status.value
+  };
+  try {
+    if (editingId) { await api('/' + editingId, { method: 'PUT', body: JSON.stringify(body) }); toast(`[PUT 200] Inscription #${editingId} mise à jour`); }
+    else { const c = await api('', { method: 'POST', body: JSON.stringify(body) }); toast(`[POST 201] Inscription #${c.id} créée`); }
+    closeModal(); load();
+  } catch (e) { toast(e.message, true); }
+});
+
+$('#rows').addEventListener('click', async ev => {
+  const b = ev.target.closest('button'); if (!b) return;
+  const id = Number(b.dataset.id);
+  const item = data.find(x => x.id === id);
+  try {
+    if (b.dataset.a === 'edit') openModal(item);
+    if (b.dataset.a === 'del' && confirm(`Supprimer l'inscription #${id} et sa progression ?`)) {
+      await api('/' + id, { method: 'DELETE' }); toast(`[DELETE 204] Inscription #${id} supprimée`); load();
+    }
+    if (b.dataset.a === 'lesson') {
+      const l = prompt('Numéro (ID) de la leçon à valider :'); if (!l) return;
+      const r = await api(`/${id}/lessons/${encodeURIComponent(l)}/complete`, { method: 'PUT' });
+      toast(`[PUT 200] Leçon ${l} validée → ${r.progressPercent}%`); load();
+    }
+  } catch (e) { toast(e.message, true); }
+});
+
+$('#btnNew').onclick = () => openModal(null);
+$('#btnCancel').onclick = closeModal;
+$('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
+$('#search').addEventListener('input', render);
+$('#filter').addEventListener('change', render);
+load();
+</script>
+</body>
+</html>

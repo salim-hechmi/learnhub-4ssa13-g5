@@ -38,6 +38,12 @@
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
 
+        <!-- Keycloak : le service valide lui-même les jetons JWT (resource server OAuth2) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+        </dependency>
+
         <!-- Persistance MySQL (db_marketplace) -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -53,6 +59,12 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-amqp</artifactId>
+        </dependency>
+
+        <!-- E-mail des factures (consommateur RabbitMQ asynchrone, SMTP Mailpit de Laragon en local) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-mail</artifactId>
         </dependency>
 
         <!-- Spring Cloud : Eureka, Config, OpenFeign, Resilience4j -->

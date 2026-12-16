@@ -1,0 +1,37 @@
+# =====================================================================
+#  Config Server - marketplace-service (Selim Hechmi)
+#
+#  Paramètres MÉTIER du Marketplace. Ils ne sont plus dans l'application.yml du service :
+#  le code garde seulement une valeur par défaut (@Value("${...:14}")) pour démarrer
+#  si le Config Server est éteint.
+#
+#  Modification à chaud de la politique de remboursement :
+#    1. changer marketplace.refund.* ci-dessous
+#    2. POST /actuator/refresh sur chaque instance (jeton ADMIN)
+#    3. GET /api/orders/{id}/refund-quote affiche le nouveau délai, sans redémarrage
+# =====================================================================
+marketplace:
+  currency: TND
+  # Délai pour payer une commande avant son expiration automatique (TTL du message RabbitMQ).
+  # La variable d'environnement ORDER_EXPIRATION_DELAY reste prioritaire (2 min dans docker compose).
+  order-expiration:
+    delay: ${ORDER_EXPIRATION_DELAY:15m}
+  # Politique de remboursement (fonction synchrone course-service + learning-journey)
+  refund:
+    window-days: 14
+    full-refund-max-progress: 20
+    partial-refund-max-progress: 50
+    partial-refund-percent: 50
+  # Rapport de ventes formateur : part reversée au formateur (le reste = commission plateforme)
+  instructor-share-rate: 0.70
+  mail:
+    from: factures@learnhub.tn
+
+logging:
+  level:
+    tn.esprit.learnhub.marketplace: INFO
+    tn.esprit.learnhub.marketplace.client: DEBUG
+
+info:
+  config:
+    service-file: config-repo/marketplace-service.yml

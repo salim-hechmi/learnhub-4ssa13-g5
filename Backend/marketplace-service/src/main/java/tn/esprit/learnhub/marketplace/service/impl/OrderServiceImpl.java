@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import tn.esprit.learnhub.marketplace.client.CourseClient;
+import tn.esprit.learnhub.marketplace.dto.event.OrderCreatedEvent;
 import tn.esprit.learnhub.marketplace.dto.event.OrderRefundedEvent;
 import tn.esprit.learnhub.marketplace.dto.request.CreateOrderRequest;
 import tn.esprit.learnhub.marketplace.dto.request.UpdateOrderRequest;
@@ -93,6 +94,9 @@ public class OrderServiceImpl implements OrderService {
         order.recalculateTotal();
 
         Order saved = orderRepository.save(order);
+        // Après commit : démarre le délai de paiement (file RabbitMQ temporisée -> expiration automatique)
+        eventPublisher.publishEvent(new OrderCreatedEvent(saved.getId(), studentId, saved.getTotalAmount(),
+                saved.getCurrency(), saved.getCreatedAt()));
         log.info("Commande #{} créée pour {} : {} cours, total {} {}",
                 saved.getId(), studentId, courseIds.size(), saved.getTotalAmount(), saved.getCurrency());
         return mapper.toOrderResponse(saved);
@@ -190,6 +194,7 @@ public class OrderServiceImpl implements OrderService {
         boolean allowed = switch (current) {
             case PENDING -> newStatus == OrderStatus.FAILED;
             case FAILED -> newStatus == OrderStatus.PENDING;
+            case EXPIRED -> newStatus == OrderStatus.PENDING; // réactivation par le backoffice
             case PAID, REFUNDED -> false;
         };
         if (!allowed) {
@@ -198,6 +203,12 @@ public class OrderServiceImpl implements OrderService {
                     : "Impossible de passer une commande " + current.label() + " à « " + newStatus.label() + " »");
         }
         order.setStatus(newStatus);
+        if (current == OrderStatus.EXPIRED) {
+            // Nouveau délai de paiement complet à partir de la réactivation
+            order.setExpiredAt(null);
+            eventPublisher.publishEvent(new OrderCreatedEvent(order.getId(), order.getStudentId(),
+                    order.getTotalAmount(), order.getCurrency(), LocalDateTime.now()));
+        }
         return mapper.toOrderResponse(order);
     }
 
@@ -208,12 +219,17 @@ public class OrderServiceImpl implements OrderService {
             throw new ConflictException("Seule une commande payée peut être remboursée (commande #" + id
                     + " " + order.getStatus().label() + ")");
         }
+        LocalDateTime now = LocalDateTime.now();
         order.setStatus(OrderStatus.REFUNDED);
+        order.setRefundedAmount(order.getTotalAmount()); // geste commercial du backoffice : intégral
+        order.setRefundedAt(now);
         eventPublisher.publishEvent(new OrderRefundedEvent(
                 order.getStudentId(),
                 order.getId(),
                 order.getItems().stream().map(OrderItem::getCourseId).toList(),
-                LocalDateTime.now()));
+                order.getTotalAmount(),
+                "Remboursement intégral par l'administration",
+                now));
         log.info("Commande #{} remboursée", id);
         return mapper.toOrderResponse(order);
     }
@@ -225,7 +241,7 @@ public class OrderServiceImpl implements OrderService {
     public void deleteOrder(Long id, CurrentUser user) {
         Order order = findOrder(id);
         AccessGuard.checkOwnerOrAdmin(order, user);
-        if (!order.isPayable()) {
+        if (!order.isPayable() && order.getStatus() != OrderStatus.EXPIRED) {
             throw new ConflictException("La commande #" + id + " est " + order.getStatus().label()
                     + " : elle a une facture et ne peut pas être supprimée"
                     + (order.getStatus() == OrderStatus.PAID ? " (utilisez le remboursement)" : ""));
@@ -255,6 +271,7 @@ public class OrderServiceImpl implements OrderService {
         long paid = orderRepository.countByStatus(OrderStatus.PAID);
         long failed = orderRepository.countByStatus(OrderStatus.FAILED);
         long refunded = orderRepository.countByStatus(OrderStatus.REFUNDED);
+        long expired = orderRepository.countByStatus(OrderStatus.EXPIRED);
         BigDecimal revenue = orderRepository.sumTotalAmountByStatus(OrderStatus.PAID);
         BigDecimal avg = paid == 0 ? BigDecimal.ZERO
                 : revenue.divide(BigDecimal.valueOf(paid), 2, RoundingMode.HALF_UP);
@@ -269,7 +286,7 @@ public class OrderServiceImpl implements OrderService {
                     (Long) row[0], (String) row[1], ((Number) row[2]).longValue(), (BigDecimal) row[3]));
         }
 
-        return new MarketplaceStatsResponse(total, pending, paid, failed, refunded,
+        return new MarketplaceStatsResponse(total, pending, paid, failed, refunded, expired,
                 revenue, avg, defaultCurrency, payments, success, rate, invoiceRepository.count(), top);
     }
 

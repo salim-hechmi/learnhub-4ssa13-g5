@@ -13,8 +13,8 @@
 # =====================================================================
 #  Sécurité Keycloak : le script obtient un jeton ADMIN (realm learnhub) et l'envoie à chaque requête.
 #  Service lancé avec --learnhub.security.enabled=false : ajouter -NoAuth.
-param([string]$Base = 'http://localhost:8082',
-      [string]$TokenUrl = 'http://keycloak:8180/realms/learnhub/protocol/openid-connect/token',
+param([string]$Base = 'http://localhost:8080',
+      [string]$TokenUrl = 'http://localhost:8180/realms/learnhub/protocol/openid-connect/token',
       [switch]$NoAuth)
 
 $ErrorActionPreference = 'Stop'
@@ -23,7 +23,7 @@ $instructor = 'instr-nawres'
 $authHeaders = @{}
 if (-not $NoAuth) {
     $token = (Invoke-RestMethod -Method Post $TokenUrl -Body @{
-        grant_type = 'password'; client_id = 'learnhub-client'; username = 'admin'; password = 'admin' }).access_token
+        grant_type = 'password'; client_id = 'learnhub-front'; username = 'admin'; password = 'admin' }).access_token
     $authHeaders = @{ Authorization = "Bearer $token" }
 }
 

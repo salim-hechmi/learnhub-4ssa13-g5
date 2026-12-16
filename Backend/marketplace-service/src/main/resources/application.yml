@@ -9,7 +9,20 @@ spring:
   application:
     name: marketplace-service
 
-  # Config Server (optionnel : le service démarre même si le Config Server est éteint)
+  # ---------- Keycloak : validation des jetons JWT (resource server OAuth2) ----------
+  # issuer-uri  : valeur attendue du claim iss (adresse publique de Keycloak)
+  # jwk-set-uri : clés publiques de Keycloak (dans Docker : http://keycloak:8080/...)
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/learnhub}
+          jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8180/realms/learnhub/protocol/openid-connect/certs}
+
+  # ---------- Config Server (Backend/config-server, port 8888) ----------
+  # Fournit config-repo/application.yml (commun) puis config-repo/marketplace-service.yml
+  # (paramètres métier : remboursement, devise, part formateur, délai d'expiration...).
+  # "optional:" : si le Config Server est éteint, le service démarre avec les valeurs par défaut du code.
   config:
     import: "optional:configserver:${CONFIG_SERVER_URL:http://localhost:8888}"
 
@@ -38,6 +51,24 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USER:guest}
     password: ${RABBITMQ_PASSWORD:guest}
+    listener:
+      simple:
+        # Échec du consommateur : 3 tentatives (2 s, 4 s), puis le message part dans la DLQ (pas de boucle infinie)
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 2s
+          multiplier: 2
+
+  # ---------- SMTP (facture envoyée par le consommateur RabbitMQ) ----------
+  # En local : Mailpit fourni avec Laragon (SMTP 1025, boîte de réception web http://localhost:8025)
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+    properties:
+      mail.smtp.connectiontimeout: 3000
+      mail.smtp.timeout: 5000
 
   # ---------- OpenFeign + Circuit Breaker ----------
   cloud:
@@ -47,6 +78,10 @@ spring:
       client:
         config:
           course-service:
+            connect-timeout: 3000
+            read-timeout: 5000
+            logger-level: basic
+          learning-journey-service:
             connect-timeout: 3000
             read-timeout: 5000
             logger-level: basic
@@ -86,14 +121,31 @@ resilience4j:
       default:
         timeout-duration: 5s
 
-# ---------- Paramètres métier du Marketplace ----------
+# ---------- Paramètres techniques du Marketplace ----------
+# Les paramètres MÉTIER (devise, remboursement, part formateur, délai d'expiration, expéditeur des
+# factures) sont servis par le Config Server : Backend/config-server/.../config-repo/marketplace-service.yml
 marketplace:
-  currency: TND
+  # false uniquement pour les tests d'intégration (MockMvc avec en-têtes X-User-*)
+  security:
+    enabled: ${MARKETPLACE_SECURITY_ENABLED:true}
   rabbitmq:
     exchange: learnhub.marketplace.exchange
     payment-completed-routing-key: payment.completed
     payment-completed-queue: journey.payment-completed.queue
     order-refunded-routing-key: order.refunded
+    # --- Fonctions asynchrones ---
+    order-created-routing-key: order.created
+    order-expired-routing-key: order.expired
+    # préfixe : la file réelle porte le délai (ex. marketplace.order-expiration.delay-120s.queue)
+    order-expiration-delay-queue-prefix: marketplace.order-expiration.delay
+    order-expiration-due-routing-key: order.expiration.due
+    order-expiration-queue: marketplace.order-expiration.queue
+    invoice-issued-routing-key: invoice.issued
+    invoice-mail-queue: marketplace.invoice-mail.queue
+    # Événement de course-service (Nawres) consommé par la liste d'attente
+    course-exchange: learnhub.topic
+    course-published-routing-key: course.published
+    course-published-queue: marketplace.course-published.queue
   seed-demo-data: true
 
 # ---------- Actuator ----------
@@ -101,10 +153,16 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics,env,beans,mappings,loggers,configprops,threaddump
+        # refresh : relit la configuration du Config Server sans redémarrer (POST, jeton ADMIN)
+        include: health,info,metrics,env,beans,mappings,loggers,configprops,threaddump,refresh
   endpoint:
     health:
       show-details: always
+  health:
+    mail:
+      enabled: false   # Mailpit éteint ne doit pas rendre le service DOWN (l'e-mail est asynchrone)
+    config:
+      enabled: false   # idem pour le Config Server : il n'est lu qu'au démarrage et au refresh
   info:
     env:
       enabled: true
@@ -118,7 +176,7 @@ info:
     name: marketplace-service
     description: Commandes, paiements sandbox et factures
     owner: Selim Hechmi
-    version: 1.0.0
+    version: 1.2.0
 
 # ---------- Swagger / OpenAPI ----------
 springdoc:
@@ -128,11 +186,6 @@ springdoc:
     path: /swagger-ui.html
     operations-sorter: method
     tags-sorter: alpha
-
-logging:
-  level:
-    tn.esprit.learnhub.marketplace: INFO
-    tn.esprit.learnhub.marketplace.client: DEBUG
 
 ---
 # =====================================================================
@@ -149,6 +202,10 @@ spring:
       enabled: false
     discovery:
       enabled: false
+  rabbitmq:
+    listener:
+      simple:
+        auto-startup: false   # pas de RabbitMQ en standalone : les consommateurs ne démarrent pas
 eureka:
   client:
     enabled: false
@@ -167,6 +224,10 @@ spring:
   cloud:
     config:
       enabled: false
+  rabbitmq:
+    listener:
+      simple:
+        auto-startup: false
   datasource:
     url: jdbc:h2:mem:db_marketplace;DB_CLOSE_DELAY=-1
     username: sa
@@ -189,18 +250,14 @@ management:
 #  Profil "integration" : marketplace + course-service (Nawres) via Eureka.
 #  Base MySQL db_marketplace (Laragon / XAMPP), prix lus en vrai sur course-service
 #  avec OpenFeign (lb://course-service) : la charge est répartie entre ses instances.
+#  Configuration métier lue sur le Config Server (port 8888).
 #  Lancement : java -jar target/marketplace-service-1.0.0.jar --spring.profiles.active=integration
 # =====================================================================
 spring:
   config:
     activate:
       on-profile: integration
-  cloud:
-    config:
-      enabled: false
 management:
   health:
     rabbit:
-      enabled: false
-    config:
       enabled: false

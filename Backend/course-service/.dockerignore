@@ -1,6 +1,9 @@
 target/
 .idea/
 *.iml
+.vscode/
+logs/
 *.log
-*.md
-*.ps1
+Dockerfile
+.dockerignore
+postman/

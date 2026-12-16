@@ -30,15 +30,16 @@ spring:
     open-in-view: false
 
   # ================================================================
-  # SÉCURITÉ - KEYCLOAK (OAuth2 Resource Server)
-  # Le claim "iss" du jeton DOIT être identique à cette URL : le jeton est donc demandé
-  # via http://keycloak:8180 (ligne "127.0.0.1 keycloak" dans le fichier hosts).
+  # SÉCURITÉ - KEYCLOAK (OAuth2 Resource Server), même convention que la Gateway et le marketplace :
+  #  - issuer-uri  : valeur attendue du claim "iss" (KC_HOSTNAME_URL de Keycloak = http://localhost:8180)
+  #  - jwk-set-uri : clés publiques lues dans le réseau Docker (http://keycloak:8080/...), sans fichier hosts
   # ================================================================
   security:
     oauth2:
       resourceserver:
         jwt:
-          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://keycloak:8180/realms/learnhub}
+          issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/learnhub}
+          jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8180/realms/learnhub/protocol/openid-connect/certs}
 
   # ================================================================
   # RABBITMQ

@@ -2,6 +2,8 @@ package tn.esprit.learnhub.marketplace.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import tn.esprit.learnhub.marketplace.enums.OrderStatus;
 
 import java.math.BigDecimal;
@@ -35,7 +37,9 @@ public class Order {
     @Column(name = "student_id", nullable = false, length = 64)
     private String studentId;
 
+    /** VARCHAR (et non ENUM MySQL) : ajouter un statut ne demande pas de migration de colonne. */
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(nullable = false, length = 20)
     private OrderStatus status;
 
@@ -50,6 +54,16 @@ public class Order {
 
     @Column(name = "paid_at")
     private LocalDateTime paidAt;
+
+    /** Montant réellement rendu à l'étudiant (remboursement total ou partiel selon la politique). */
+    @Column(name = "refunded_amount", precision = 10, scale = 2)
+    private BigDecimal refundedAmount;
+
+    @Column(name = "refunded_at")
+    private LocalDateTime refundedAt;
+
+    @Column(name = "expired_at")
+    private LocalDateTime expiredAt;
 
     // ----- Relations INTERNES au microservice (même base db_marketplace) -----
 
