@@ -91,7 +91,9 @@ public class RabbitTokenPropagationConfig {
             Message message = Arrays.stream(invocation.getArguments())
                     .filter(Message.class::isInstance).map(Message.class::cast)
                     .findFirst().orElse(null);
-            String bearer = message == null ? null : message.getMessageProperties().getHeader(HttpHeaders.AUTHORIZATION);
+            // À la réception, le client AMQP livre les en-têtes texte en LongString (et non String) : toString()
+            Object rawHeader = message == null ? null : message.getMessageProperties().getHeader(HttpHeaders.AUTHORIZATION);
+            String bearer = rawHeader == null ? null : rawHeader.toString();
             JwtDecoder decoder = jwtDecoder.getIfAvailable();
             if (bearer == null || !bearer.startsWith("Bearer ") || decoder == null) {
                 return invocation.proceed();

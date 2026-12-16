@@ -11,14 +11,25 @@
 #   - cours 2 (Python) : contenu correct
 #   - cours 6 (Anglais): contenu VOLONTAIREMENT pauvre (1 chapitre vide) -> avertissement qualité
 # =====================================================================
-param([string]$Base = 'http://localhost:8082')
+#  Sécurité Keycloak : le script obtient un jeton ADMIN (realm learnhub) et l'envoie à chaque requête.
+#  Service lancé avec --learnhub.security.enabled=false : ajouter -NoAuth.
+param([string]$Base = 'http://localhost:8082',
+      [string]$TokenUrl = 'http://keycloak:8180/realms/learnhub/protocol/openid-connect/token',
+      [switch]$NoAuth)
 
 $ErrorActionPreference = 'Stop'
 $instructor = 'instr-nawres'
 
+$authHeaders = @{}
+if (-not $NoAuth) {
+    $token = (Invoke-RestMethod -Method Post $TokenUrl -Body @{
+        grant_type = 'password'; client_id = 'learnhub-client'; username = 'admin'; password = 'admin' }).access_token
+    $authHeaders = @{ Authorization = "Bearer $token" }
+}
+
 function Post($path, $obj) {
     $json = $obj | ConvertTo-Json -Depth 5
-    Invoke-RestMethod -Method Post -Uri "$Base$path" -ContentType 'application/json; charset=utf-8' `
+    Invoke-RestMethod -Method Post -Uri "$Base$path" -Headers $authHeaders -ContentType 'application/json; charset=utf-8' `
         -Body ([System.Text.Encoding]::UTF8.GetBytes($json))
 }
 
@@ -81,7 +92,7 @@ Post '/api/chapters' @{ title = 'Vocabulaire'; position = 1; courseId = $courses
 
 # Publication (déclenche l'événement RabbitMQ course.published -> audit qualité asynchrone)
 foreach ($c in $courses) {
-    Invoke-RestMethod -Method Put -Uri "$Base/api/courses/$($c.id)/publish" | Out-Null
+    Invoke-RestMethod -Method Put -Uri "$Base/api/courses/$($c.id)/publish" -Headers $authHeaders | Out-Null
 }
 $ids = ($courses | ForEach-Object { $_.id }) -join ','
 Write-Host "Seed terminé : 6 cours publiés (ids $ids)."

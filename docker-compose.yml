@@ -10,7 +10,7 @@
 #  Lancement :   docker compose up -d --build
 #  Prérequis  :  ligne "127.0.0.1 keycloak" dans C:\Windows\System32\drivers\etc\hosts
 #                (le claim "iss" du jeton doit valoir http://keycloak:8180/realms/learnhub)
-#  Images DockerHub : définir DOCKERHUB_USER (ex. $env:DOCKERHUB_USER="moncompte") avant build/push
+#  Images DockerHub : compte nawres2004 par défaut (autre compte : $env:DOCKERHUB_USER="moncompte")
 # =====================================================================
 
 services:
@@ -140,7 +140,7 @@ services:
   # ------------------------------------------------------------------
   eureka1:
     build: ./Backend/eureka-server
-    image: ${DOCKERHUB_USER:-learnhub}/learnhub-eureka-server:1.0
+    image: ${DOCKERHUB_USER:-nawres2004}/learnhub-eureka-server:1.0
     container_name: learnhub-eureka1
     hostname: eureka1
     command: ["--spring.profiles.active=peer1", "--eureka.instance.hostname=eureka1",
@@ -158,7 +158,7 @@ services:
 
   eureka2:
     build: ./Backend/eureka-server
-    image: ${DOCKERHUB_USER:-learnhub}/learnhub-eureka-server:1.0
+    image: ${DOCKERHUB_USER:-nawres2004}/learnhub-eureka-server:1.0
     container_name: learnhub-eureka2
     hostname: eureka2
     command: ["--spring.profiles.active=peer2", "--eureka.instance.hostname=eureka2",
@@ -180,7 +180,7 @@ services:
   # course-service (Nawres Soua) : 2 instances -> load balancing RANDOM par la Gateway
   course-service-1: &course-service
     build: ./Backend/course-service
-    image: ${DOCKERHUB_USER:-learnhub}/learnhub-course-service:1.0
+    image: ${DOCKERHUB_USER:-nawres2004}/learnhub-course-service:1.0
     container_name: learnhub-course-service-1
     restart: unless-stopped
     environment: &course-env
@@ -216,7 +216,7 @@ services:
   # marketplace-service (Selim Hechmi) : consomme le prix des cours (Feign) et publie payment.completed / order.refunded
   marketplace-service:
     build: ./Backend/marketplace-service
-    image: ${DOCKERHUB_USER:-learnhub}/learnhub-marketplace-service:1.0
+    image: ${DOCKERHUB_USER:-nawres2004}/learnhub-marketplace-service:1.0
     container_name: learnhub-marketplace-service
     restart: unless-stopped
     environment:
@@ -241,7 +241,7 @@ services:
   # ------------------------------------------------------------------
   api-gateway:
     build: ./Backend/api-gateway
-    image: ${DOCKERHUB_USER:-learnhub}/learnhub-api-gateway:1.0
+    image: ${DOCKERHUB_USER:-nawres2004}/learnhub-api-gateway:1.0
     container_name: learnhub-api-gateway
     restart: unless-stopped
     environment:
