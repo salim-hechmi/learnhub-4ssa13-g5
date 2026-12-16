@@ -1,19 +1,23 @@
-version: '3.8'
+# =====================================================================
+#  LearnHub - 4SSA13 G5 - architecture microservices conteneurisée
+#
+#  Ordre de démarrage (depends_on + healthchecks) :
+#    1. bases de données (MySQL / MongoDB), RabbitMQ, Keycloak
+#    2. eureka1 + eureka2 (annuaire répliqué)
+#    3. microservices (course-service x2, marketplace-service)
+#    4. api-gateway (point d'accès unique, http://localhost:8080)
+#
+#  Lancement :   docker compose up -d --build
+#  Prérequis  :  ligne "127.0.0.1 keycloak" dans C:\Windows\System32\drivers\etc\hosts
+#                (le claim "iss" du jeton doit valoir http://keycloak:8180/realms/learnhub)
+#  Images DockerHub : définir DOCKERHUB_USER (ex. $env:DOCKERHUB_USER="moncompte") avant build/push
+# =====================================================================
 
 services:
-  # Base de données MySQL pour identity-service
-  identity-db:
-    image: mysql:8.0
-    container_name: learnhub-identity-mysql
-    environment:
-      MYSQL_ROOT_PASSWORD: root
-      MYSQL_DATABASE: learnhub_identity_db
-    ports:
-      - "3306:3306"
-    volumes:
-      - identity_data:/var/lib/mysql
 
-  # Base de données MySQL pour course-service
+  # ------------------------------------------------------------------
+  # 1. INFRASTRUCTURE
+  # ------------------------------------------------------------------
   course-db:
     image: mysql:8.0
     container_name: learnhub-course-mysql
@@ -24,8 +28,43 @@ services:
       - "3307:3306"
     volumes:
       - course_data:/var/lib/mysql
+    networks: [learnhub-net]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
-  # Base de données MySQL pour learning-journey-service
+  marketplace-db:
+    image: mysql:8.0
+    container_name: learnhub-marketplace-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: db_marketplace
+    ports:
+      - "3310:3306"
+    volumes:
+      - marketplace_data:/var/lib/mysql
+    networks: [learnhub-net]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Bases des autres microservices de l'équipe (prêtes pour leurs conteneurs)
+  identity-db:
+    image: mysql:8.0
+    container_name: learnhub-identity-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: learnhub_identity_db
+    ports:
+      - "3316:3306"     # 3316 côté hôte : évite le conflit avec un MySQL local (Laragon/XAMPP) sur 3306
+    volumes:
+      - identity_data:/var/lib/mysql
+    networks: [learnhub-net]
+
   journey-db:
     image: mysql:8.0
     container_name: learnhub-journey-mysql
@@ -36,8 +75,8 @@ services:
       - "3308:3306"
     volumes:
       - journey_data:/var/lib/mysql
+    networks: [learnhub-net]
 
-  # Base de données MySQL pour assessment-service
   assessment-db:
     image: mysql:8.0
     container_name: learnhub-assessment-mysql
@@ -48,20 +87,8 @@ services:
       - "3309:3306"
     volumes:
       - assessment_data:/var/lib/mysql
+    networks: [learnhub-net]
 
-  # Base de données MySQL pour marketplace-service
-  marketplace-db:
-    image: mysql:8.0
-    container_name: learnhub-marketplace-mysql
-    environment:
-      MYSQL_ROOT_PASSWORD: root
-      MYSQL_DATABASE: learnhub_marketplace_db
-    ports:
-      - "3310:3306"
-    volumes:
-      - marketplace_data:/var/lib/mysql
-
-  # Base de données MongoDB pour community & ai-coach
   learnhub-mongo:
     image: mongo:7.0
     container_name: learnhub-nosql-mongo
@@ -69,28 +96,171 @@ services:
       - "27017:27017"
     volumes:
       - mongo_data:/data/db
+    networks: [learnhub-net]
 
-  # Broker de messages RabbitMQ pour communications asynchrones
   rabbitmq:
     image: rabbitmq:3-management
     container_name: learnhub-rabbitmq
-    ports:
-      - "5672:5672"
-      - "15672:15672"
     environment:
       RABBITMQ_DEFAULT_USER: guest
       RABBITMQ_DEFAULT_PASS: guest
+    ports:
+      - "5672:5672"
+      - "15672:15672"   # console http://localhost:15672 (guest/guest)
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks: [learnhub-net]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
-  # Serveur de gestion d'identité Keycloak
+  # Keycloak sur le port 8180 (8080 = API Gateway). Même port dedans et dehors :
+  # le claim iss est identique pour les conteneurs et pour Postman (http://keycloak:8180/...).
   keycloak:
     image: quay.io/keycloak/keycloak:24.0
     container_name: learnhub-keycloak
-    command: start-dev
+    command: ["start-dev", "--import-realm", "--http-port=8180"]
     environment:
       KEYCLOAK_ADMIN: admin
       KEYCLOAK_ADMIN_PASSWORD: admin
+      KC_HTTP_ENABLED: "true"
+      KC_HOSTNAME_STRICT: "false"
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "8180:8180"     # console http://keycloak:8180 (admin/admin) + endpoints OIDC
+    volumes:
+      - keycloak_data:/opt/keycloak/data
+      - ./keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+    networks: [learnhub-net]
+
+  # ------------------------------------------------------------------
+  # 2. ANNUAIRE EUREKA (2 instances répliquées)
+  # ------------------------------------------------------------------
+  eureka1:
+    build: ./Backend/eureka-server
+    image: ${DOCKERHUB_USER:-learnhub}/learnhub-eureka-server:1.0
+    container_name: learnhub-eureka1
+    hostname: eureka1
+    command: ["--spring.profiles.active=peer1", "--eureka.instance.hostname=eureka1",
+              "--eureka.client.service-url.defaultZone=http://eureka2:8762/eureka/"]
+    ports:
+      - "8761:8761"
+    volumes:
+      - eureka1_tmp:/tmp
+    networks: [learnhub-net]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8761/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+
+  eureka2:
+    build: ./Backend/eureka-server
+    image: ${DOCKERHUB_USER:-learnhub}/learnhub-eureka-server:1.0
+    container_name: learnhub-eureka2
+    hostname: eureka2
+    command: ["--spring.profiles.active=peer2", "--eureka.instance.hostname=eureka2",
+              "--eureka.client.service-url.defaultZone=http://eureka1:8761/eureka/"]
+    ports:
+      - "8762:8762"
+    volumes:
+      - eureka2_tmp:/tmp
+    networks: [learnhub-net]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8762/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+
+  # ------------------------------------------------------------------
+  # 3. MICROSERVICES
+  # ------------------------------------------------------------------
+  # course-service (Nawres Soua) : 2 instances -> load balancing RANDOM par la Gateway
+  course-service-1: &course-service
+    build: ./Backend/course-service
+    image: ${DOCKERHUB_USER:-learnhub}/learnhub-course-service:1.0
+    container_name: learnhub-course-service-1
+    restart: unless-stopped
+    environment: &course-env
+      INSTANCE_ID: course-service:1
+      MYSQL_HOST: course-db
+      MYSQL_PASSWORD: root
+      RABBITMQ_HOST: rabbitmq
+      EUREKA_URL: http://eureka1:8761/eureka/,http://eureka2:8762/eureka/
+      KEYCLOAK_ISSUER_URI: http://keycloak:8180/realms/learnhub
+    ports:
+      - "8082:8082"
+    volumes:
+      - course1_tmp:/tmp
+    networks: [learnhub-net]
+    depends_on:
+      course-db: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      eureka1: { condition: service_healthy }
+      eureka2: { condition: service_healthy }
+      keycloak: { condition: service_started }
+
+  course-service-2:
+    <<: *course-service
+    container_name: learnhub-course-service-2
+    environment:
+      <<: *course-env
+      INSTANCE_ID: course-service:2
+    ports:
+      - "8092:8082"
+    volumes:
+      - course2_tmp:/tmp
+
+  # marketplace-service (Selim Hechmi) : consomme le prix des cours (Feign) et publie payment.completed / order.refunded
+  marketplace-service:
+    build: ./Backend/marketplace-service
+    image: ${DOCKERHUB_USER:-learnhub}/learnhub-marketplace-service:1.0
+    container_name: learnhub-marketplace-service
+    restart: unless-stopped
+    environment:
+      MYSQL_HOST: marketplace-db
+      MYSQL_PASSWORD: root
+      RABBITMQ_HOST: rabbitmq
+      EUREKA_URL: http://eureka1:8761/eureka/,http://eureka2:8762/eureka/
+    ports:
+      - "8085:8085"
+    volumes:
+      - marketplace_tmp:/tmp
+    networks: [learnhub-net]
+    depends_on:
+      marketplace-db: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      eureka1: { condition: service_healthy }
+      eureka2: { condition: service_healthy }
+      keycloak: { condition: service_started }
+
+  # ------------------------------------------------------------------
+  # 4. API GATEWAY : seul point d'entrée (Postman, frontend)
+  # ------------------------------------------------------------------
+  api-gateway:
+    build: ./Backend/api-gateway
+    image: ${DOCKERHUB_USER:-learnhub}/learnhub-api-gateway:1.0
+    container_name: learnhub-api-gateway
+    restart: unless-stopped
+    environment:
+      EUREKA_URL: http://eureka1:8761/eureka/,http://eureka2:8762/eureka/
     ports:
       - "8080:8080"
+    volumes:
+      - gateway_tmp:/tmp
+    networks: [learnhub-net]
+    depends_on:
+      eureka1: { condition: service_healthy }
+      eureka2: { condition: service_healthy }
+      keycloak: { condition: service_started }
+      course-service-1: { condition: service_started }
+      marketplace-service: { condition: service_started }
+
+networks:
+  learnhub-net:
+    driver: bridge
 
 volumes:
   identity_data:
@@ -99,3 +269,11 @@ volumes:
   assessment_data:
   marketplace_data:
   mongo_data:
+  rabbitmq_data:
+  keycloak_data:
+  eureka1_tmp:
+  eureka2_tmp:
+  course1_tmp:
+  course2_tmp:
+  marketplace_tmp:
+  gateway_tmp:

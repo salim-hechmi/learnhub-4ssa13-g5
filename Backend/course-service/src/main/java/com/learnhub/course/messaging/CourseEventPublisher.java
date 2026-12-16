@@ -53,4 +53,20 @@ public class CourseEventPublisher {
             // On ne bloque pas l'opération si RabbitMQ est indisponible
         }
     }
+
+    /**
+     * Publie un événement métier générique sur learnhub.topic (ex. course.bestseller, course.flagged,
+     * course.quality.warning). N'interrompt jamais le traitement appelant si RabbitMQ est indisponible.
+     */
+    public void publishEvent(String routingKey, String eventType, Map<String, Object> data) {
+        Map<String, Object> event = new HashMap<>(data);
+        event.put("eventType", eventType);
+        event.put("occurredAt", LocalDateTime.now().toString());
+        try {
+            rabbitTemplate.convertAndSend(topicExchange, routingKey, event);
+            log.info("Événement RabbitMQ publié : {} (routing key {})", eventType, routingKey);
+        } catch (Exception e) {
+            log.error("Publication de {} impossible : {}", eventType, e.getMessage());
+        }
+    }
 }

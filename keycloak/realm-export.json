@@ -1,0 +1,60 @@
+{
+  "realm": "learnhub",
+  "enabled": true,
+  "displayName": "LearnHub - 4SSA13 G5",
+  "sslRequired": "none",
+  "accessTokenLifespan": 1800,
+  "registrationAllowed": false,
+  "roles": {
+    "realm": [
+      { "name": "STUDENT", "description": "Étudiant : consulte le catalogue, accède à ses cours, reçoit des recommandations" },
+      { "name": "INSTRUCTOR", "description": "Instructeur : crée et publie des cours, consulte ses revenus" },
+      { "name": "ADMIN", "description": "Administrateur : suppression, catégories, analytics" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "learnhub-client",
+      "name": "LearnHub (frontend + Postman)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "redirectUris": ["*"],
+      "webOrigins": ["*"]
+    }
+  ],
+  "users": [
+    {
+      "username": "student1",
+      "firstName": "Yasmine",
+      "lastName": "Etudiante",
+      "email": "student1@learnhub.tn",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "password", "temporary": false }],
+      "realmRoles": ["STUDENT"]
+    },
+    {
+      "username": "instructor1",
+      "firstName": "Nawres",
+      "lastName": "Instructrice",
+      "email": "instructor1@learnhub.tn",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "password", "temporary": false }],
+      "realmRoles": ["INSTRUCTOR"]
+    },
+    {
+      "username": "admin",
+      "firstName": "Admin",
+      "lastName": "LearnHub",
+      "email": "admin@learnhub.tn",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "admin", "temporary": false }],
+      "realmRoles": ["STUDENT", "INSTRUCTOR", "ADMIN"]
+    }
+  ]
+}
