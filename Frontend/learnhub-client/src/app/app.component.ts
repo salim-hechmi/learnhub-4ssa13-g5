@@ -65,6 +65,7 @@ export class AppComponent {
     { path: '/catalogue', label: 'Catalogue' },
     { path: '/parcours', label: 'Mon parcours' },
     { path: '/evaluations', label: 'Évaluations' },
+    { path: '/seances-live', label: 'Séances live' },
     { path: '/coach', label: 'Mon coach' },
     { path: '/services', label: 'Inter-services' },
     { path: '/marketplace', label: 'Back office' },

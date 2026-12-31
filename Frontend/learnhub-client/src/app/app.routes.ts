@@ -25,6 +25,8 @@ export const routes: Routes = [
     { path: '', title: 'LearnHub', loadComponent: () => import('./features/home/home.component').then(m => m.HomeComponent) },
     { path: 'catalogue', title: 'LearnHub — Catalogue',
       loadComponent: () => import('./features/catalogue/catalogue.component').then(m => m.CatalogueComponent) },
+    { path: 'seances-live', title: 'LearnHub — Séances live',
+      loadComponent: () => import('./features/live-sessions/live-sessions.component').then(m => m.LiveSessionsComponent) },
     { path: 'coach', title: 'LearnHub — Coach',
       loadComponent: () => import('./features/coach/coach.component').then(m => m.CoachComponent) },
     { path: 'parcours', title: 'LearnHub — Mon parcours',

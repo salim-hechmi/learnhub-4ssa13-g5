@@ -49,6 +49,16 @@ public class SecurityConfig {
                         .pathMatchers(HttpMethod.POST, "/api/courses/**", "/api/categories/**").hasAnyRole("INSTRUCTOR", "ADMIN")
                         .pathMatchers(HttpMethod.PUT, "/api/courses/**", "/api/categories/**").hasAnyRole("INSTRUCTOR", "ADMIN")
                         .pathMatchers(HttpMethod.DELETE, "/api/courses/**", "/api/categories/**").hasAnyRole("INSTRUCTOR", "ADMIN")
+                        // live-session-service : l'étudiant s'inscrit et demande un mentorat,
+                        // seuls le formateur et l'administrateur planifient, modifient ou suppriment une séance
+                        .pathMatchers(HttpMethod.POST, "/api/live-sessions/*/inscriptions").authenticated()
+                        .pathMatchers(HttpMethod.DELETE, "/api/live-sessions/*/inscriptions/*").authenticated()
+                        .pathMatchers(HttpMethod.POST, "/api/live-sessions").hasAnyRole("INSTRUCTOR", "ADMIN")
+                        .pathMatchers(HttpMethod.PUT, "/api/live-sessions/*").hasAnyRole("INSTRUCTOR", "ADMIN")
+                        .pathMatchers(HttpMethod.PATCH, "/api/live-sessions/*/statut").hasAnyRole("INSTRUCTOR", "ADMIN")
+                        .pathMatchers(HttpMethod.DELETE, "/api/live-sessions/*").hasAnyRole("INSTRUCTOR", "ADMIN")
+                        .pathMatchers(HttpMethod.PATCH, "/api/mentorats/*/confirmer", "/api/mentorats/*/terminer")
+                        .hasAnyRole("INSTRUCTOR", "ADMIN")
                         // rapport de ventes : formateur ou administrateur
                         .pathMatchers("/api/instructors/**").hasAnyRole("INSTRUCTOR", "ADMIN")
                         .anyExchange().authenticated())

@@ -118,6 +118,15 @@ services:
     volumes:
       - assessment-db-data:/var/lib/mysql
 
+  live-session-db:
+    <<: *mysql
+    container_name: learnhub-live-session-db
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-learnhub}
+      MYSQL_DATABASE: learnhub_live_session_db
+    volumes:
+      - live-session-db-data:/var/lib/mysql
+
   # MongoDB : base du microservice partagé (plans d'étude de structure variable)
   coach-db:
     image: mongo:7.0
@@ -392,6 +401,37 @@ services:
       eureka1: *healthy
       eureka2: *healthy
 
+  # Séances live et mentorat : 2 instances derrière la Gateway (Round Robin, en-tête X-Served-By)
+  live-session-service-1:
+    <<: *spring-service
+    image: learnhub-live-session-service:1.0.0
+    build: ./Backend/live-session-service
+    container_name: learnhub-live-session-1
+    environment: &live-session-env
+      <<: *spring-env
+      EUREKA_INSTANCE_INSTANCEID: live-session-service:live-session-1
+      DB_URL: jdbc:mysql://live-session-db:3306/learnhub_live_session_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&connectionTimeZone=UTC
+      DB_USER: root
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-learnhub}
+    volumes:
+      - live-session1-logs:/app/logs
+    depends_on:
+      live-session-db: *healthy
+      eureka1: *healthy
+      eureka2: *healthy
+
+  live-session-service-2:
+    <<: *spring-service
+    image: learnhub-live-session-service:1.0.0
+    container_name: learnhub-live-session-2
+    environment:
+      <<: *live-session-env
+      EUREKA_INSTANCE_INSTANCEID: live-session-service:live-session-2
+    volumes:
+      - live-session2-logs:/app/logs
+    depends_on:
+      live-session-service-1: *healthy
+
   # Le marketplace appelle course-service et learning-journey (OpenFeign via Eureka)
   # et échange avec RabbitMQ (course.published, expiration des commandes, e-mails de facture)
   marketplace-service-1:
@@ -489,6 +529,9 @@ volumes:
   marketplace-db-data:
   assessment-db-data:
   assessment-logs:
+  live-session-db-data:
+  live-session1-logs:
+  live-session2-logs:
   coach-db-data:
   coach-logs:
   rabbitmq-data:

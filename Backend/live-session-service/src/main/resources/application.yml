@@ -1,0 +1,54 @@
+server:
+  port: ${SERVER_PORT:8088}
+  shutdown: graceful
+
+spring:
+  application:
+    name: live-session-service
+  # Base propre au microservice : learnhub_live_session_db
+  # En local (XAMPP / Laragon) : root sans mot de passe ; dans Docker : variables DB_*
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/learnhub_live_session_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&connectionTimeZone=UTC}
+    username: ${DB_USER:root}
+    password: ${DB_PASSWORD:}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+
+eureka:
+  client:
+    registry-fetch-interval-seconds: 5
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/,http://127.0.0.1:8762/eureka/}
+  instance:
+    prefer-ip-address: true
+    instance-id: ${EUREKA_INSTANCE_INSTANCEID:${spring.application.name}:${server.port}}
+    lease-renewal-interval-in-seconds: 5
+    lease-expiration-duration-in-seconds: 15
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: always
+  info:
+    env:
+      enabled: true
+
+info:
+  app:
+    name: live-session-service
+    version: 1.0.0
+    description: Séances de cours en direct, inscriptions et rendez-vous de mentorat
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+logging:
+  file:
+    name: ${LOGGING_FILE_NAME:logs/live-session-service.log}

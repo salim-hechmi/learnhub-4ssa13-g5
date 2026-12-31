@@ -91,6 +91,14 @@ spring:
           predicates:
             - Path=/api/chat/**,/api/study-plans/**,/api/students/*/recommendations
 
+        # ---------------- Live Session & Mentoring : live-session-service ----------------
+        # 2 instances : Round Robin par défaut, l'en-tête X-Served-By montre l'instance
+        - id: live-session-service
+          uri: lb://live-session-service
+          order: 4
+          predicates:
+            - Path=/api/live-sessions/**,/api/mentorats/**
+
         # ---------------- Toute l'équipe : identity-service ----------------
         - id: identity-service
           uri: lb://identity-service
@@ -159,6 +167,13 @@ spring:
           uri: lb://community-service
           predicates:
             - Path=/docs/community/v3/api-docs
+          filters:
+            - PreserveHostHeader
+            - SetPath=/v3/api-docs
+        - id: docs-live-session
+          uri: lb://live-session-service
+          predicates:
+            - Path=/docs/live-session/v3/api-docs
           filters:
             - PreserveHostHeader
             - SetPath=/v3/api-docs
@@ -237,6 +252,8 @@ springdoc:
         url: /docs/community/v3/api-docs
       - name: ai-learning-coach-service
         url: /docs/ai-coach/v3/api-docs
+      - name: live-session-service
+        url: /docs/live-session/v3/api-docs
 
 # ---------- Actuator ----------
 management:

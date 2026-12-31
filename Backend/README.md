@@ -19,6 +19,7 @@ Chaque microservice dispose de sa **propre base de données dédiée** (aucune t
 | **`marketplace-service`** | `8085` | MySQL (`learnhub_marketplace_db`) | Gestion des paniers, commandes, paiements sandbox et facturation numérique | **Selim Hechmi** |
 | **`community-service`** | `8086` | MongoDB / MySQL (`learnhub_community_db`) | Avis vérifiés sur les cours, fils de discussion, modération et badges d'engagement | Mootez SFAIHI |
 | **`ai-learning-coach-service`** | `8087` | MongoDB / MySQL (`learnhub_aicoach_db`) | *(Technologie avancée)* Génération de plans d'étude personnalisés et assistant de tutorat interactif | Adam NSIRI |
+| **`live-session-service`** | `8088` | MySQL (`learnhub_live_session_db`) | Séances de cours en direct, inscriptions (places limitées) et rendez-vous de mentorat | Adam NSIRI |
 
 ---
 
