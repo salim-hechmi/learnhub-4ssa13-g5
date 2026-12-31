@@ -1,42 +1,110 @@
 server:
   port: 8084
+  shutdown: graceful
 
 spring:
   application:
     name: assessment-service
   datasource:
-    # Par défaut : base H2 en mémoire avec persistance fichier pour démarrage instantané
-    url: jdbc:h2:mem:learnhub_assessment_db;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
-    driverClassName: org.h2.Driver
-    username: sa
-    password: 
-  h2:
-    console:
-      enabled: true
-      path: /h2-console
+    url: ${DB_URL:jdbc:mysql://localhost:3306/learnhub_assessment_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&connectionTimeZone=UTC}
+    username: ${DB_USER:root}
+    password: ${DB_PASSWORD:}
   jpa:
-    database-platform: org.hibernate.dialect.H2Dialect
     hibernate:
       ddl-auto: update
-    show-sql: true
+    open-in-view: false
     properties:
       hibernate:
-        format_sql: true
+        jdbc.time_zone: UTC
+        default_batch_fetch_size: 50   # evite le probleme N+1 sur questions et choix
+  mvc:
+    problemdetails:
+      enabled: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/learnhub}
+          jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8180/realms/learnhub/protocol/openid-connect/certs}
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    username: ${RABBITMQ_USER:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+    connection-timeout: 3s
+    publisher-confirm-type: correlated   # le broker accuse reception
+    publisher-returns: true              # un message sans file nous revient
+    template:
+      mandatory: true
+  cloud:
+    loadbalancer:
+      retry:
+        enabled: false                   # sinon un appel lent est rejoue et l'attente double
+    openfeign:
+      circuitbreaker:
+        enabled: true
+      client:
+        config:
+          journey:
+            connect-timeout: 1000
+            read-timeout: 2000
+            logger-level: basic
 
-# Documentation interactive OpenAPI
+learnhub:
+  journey:
+    service-name: ${JOURNEY_SERVICE:learning-journey-service}      # spring.application.name du service Journey
+    check-path: ${JOURNEY_CHECK_PATH:/api/enrollments/check}
+  security:
+    student-id-claim: ${STUDENT_ID_CLAIM:student_id}
+  messaging:
+    exchange: ${EVENTS_EXCHANGE:learnhub.assessment.exchange}
+    routing-key: ${CERTIFICATE_ROUTING_KEY:certificate.issued}
+    community-queue: ${COMMUNITY_QUEUE:community.certificate-issued.queue}
+    publish-interval: 2000
+  certificate:
+    secret: ${CERTIFICATE_SECRET:cle-de-developpement-a-remplacer}
+    verify-url: ${VERIFY_URL:http://localhost:4200/verifier?code=}
+  demo-data: ${DEMO_DATA:true}
+  demo-instructor-id: instructor-001
+
+eureka:
+  client:
+    registry-fetch-interval-seconds: 5
+    healthcheck:
+      enabled: true
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/,http://127.0.0.1:8762/eureka/}
+  instance:
+    prefer-ip-address: true
+    lease-renewal-interval-in-seconds: 5
+    lease-expiration-duration-in-seconds: 15
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,loggers
+  endpoint:
+    health:
+      show-details: always
+  health:
+    rabbit:
+      enabled: false   # RabbitMQ arrete ne doit pas retirer Assessment d'Eureka : l'outbox garde les evenements
+  info:
+    env:
+      enabled: true
+
+info:
+  app:
+    name: assessment-service
+    version: 1.0.0
+    description: Quiz, tentatives, scores et certificats
+
 springdoc:
-  api-docs:
-    path: /v3/api-docs
   swagger-ui:
     path: /swagger-ui.html
-    tags-sorter: alpha
-    operations-sorter: method
 
-# Configuration d'intégration Spring Cloud & Résilience (prévue pour l'étape 4)
-learnhub:
-  eureka:
-    service-url: http://localhost:8761/eureka/
-  rabbitmq:
-    host: localhost
-    port: 5672
-    exchange: learnhub.events.exchange
+logging:
+  pattern:
+    level: "%5p [%X{correlationId:-}]"
+  level:
+    tn.esprit.learnhub.assessment.client.JourneyClient: DEBUG

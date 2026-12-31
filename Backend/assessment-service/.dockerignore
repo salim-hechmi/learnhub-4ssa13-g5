@@ -1,0 +1,9 @@
+target/
+.idea/
+*.iml
+.vscode/
+logs/
+*.log
+Dockerfile
+.dockerignore
+postman/

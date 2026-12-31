@@ -1,0 +1,16 @@
+# Tests autonomes : H2, sans Eureka, sans RabbitMQ, sans Keycloak
+spring:
+  datasource:
+    url: jdbc:h2:mem:assessment;MODE=MySQL;DB_CLOSE_DELAY=-1
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+eureka:
+  client:
+    enabled: false
+learnhub:
+  demo-data: false
+  messaging:
+    publisher-enabled: false

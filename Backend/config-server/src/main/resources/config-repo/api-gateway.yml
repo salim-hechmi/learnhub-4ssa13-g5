@@ -1,0 +1,20 @@
+# =====================================================================
+#  Config Server - api-gateway
+#  Délais d'appel vers les microservices et niveau de journalisation.
+#  (Les routes restent dans le dépôt de la Gateway : elles évoluent avec son code.)
+# =====================================================================
+spring:
+  cloud:
+    gateway:
+      # Au-delà de ces délais, le circuit breaker considère l'appel en échec
+      httpclient:
+        connect-timeout: 2000
+        response-timeout: 5s
+
+logging:
+  level:
+    org.springframework.cloud.gateway: INFO
+
+info:
+  config:
+    service-file: config-repo/api-gateway.yml

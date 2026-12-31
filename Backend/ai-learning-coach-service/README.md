@@ -1,30 +1,44 @@
 # ai-learning-coach-service
 
-Microservice AI Learning Coach (Service Avancé) - Plans d étude personnalisés, recommandations intelligentes et chatbot
+Microservice **partagé par le groupe G5**, dans une autre technologie que Spring : **Python 3.12, FastAPI, MongoDB**.
+Il crée des plans d'étude et conseille des cours.
 
-## 📌 Informations techniques
-- **Port d'écoute :** `8087`
-- **Base de données dédiée :** `learnhub_aicoach_db` (H2 en mémoire par défaut, compatible MySQL)
-- **Framework :** Spring Boot 3.4.3 / Java 17+
-- **Documentation OpenAPI / Swagger UI :** [http://localhost:8087/swagger-ui.html](http://localhost:8087/swagger-ui.html)
-- **Spécification OpenAPI JSON :** [http://localhost:8087/v3/api-docs](http://localhost:8087/v3/api-docs)
+- **Port :** 8087. **Nom Eureka :** `ai-learning-coach-service`
+- **Base :** MongoDB `learnhub_aicoach_db`, collections `study_plans` et `recommendations` (liées par `planId`)
+- **Documentation :** Swagger unifié de la Gateway, http://localhost:8080/swagger-ui.html
 
-## 🧩 Entités métier du Bounded Context
-- **`StudyPlan`** : Gestion autonome des données du domaine
-- **`AIRecommendation`** : Gestion autonome des données du domaine
-- **`ChatSession`** : Gestion autonome des données du domaine
-- **`ChatMessage`** : Gestion autonome des données du domaine
+## Lancement
 
-## 🚀 Lancement rapide
 ```bash
-# Compilation et exécution
-mvn clean spring-boot:run
+docker compose up -d --build        # toute la pile, depuis la racine
+
+pip install -r requirements-dev.txt # tests seuls : aucune infrastructure nécessaire
+python -m pytest
 ```
 
-## 📡 Endpoints exposés
-| Méthode | URI | Code statut | Description |
-|---|---|---|---|
-| `POST` | `/api/study-plans` | `201` | Générer un plan d étude personnalisé selon l objectif et la disponibilité |
-| `GET` | `/api/students/{id}/recommendations` | `200` | Obtenir les recommandations de cours personnalisées par l IA |
-| `POST` | `/api/chat/sessions` | `201` | Démarrer une session de conversation avec le coach IA |
-| `POST` | `/api/chat/sessions/{id}/messages` | `201` | Envoyer une question au coach IA et recevoir une réponse adaptée |
+## API
+
+| Méthode | URI | Rôle |
+|---|---|---|
+| `POST` | `/api/study-plans` | Générer un plan |
+| `GET` | `/api/study-plans?studentId=` et `/api/study-plans/{id}` | Lire |
+| `PUT` | `/api/study-plans/{id}` | Changer la disponibilité et recalculer |
+| `DELETE` | `/api/study-plans/{id}` | Supprimer |
+| `GET` | `/api/students/{id}/recommendations` | Cours conseillés |
+
+## Communication avec les microservices Spring
+
+| Type | Fonction | Services |
+|---|---|---|
+| Synchrone 1 | Plan d'étude : progression + programme | learning-journey, course |
+| Synchrone 2 | Cours conseillés : cours suivis + catalogue | learning-journey, course |
+| Asynchrone 1 | `enrollment.completed` : plan clos, suite du parcours préparée | learning-journey |
+| Asynchrone 2 | `order.refunded` : plan annulé | marketplace |
+
+Les adresses viennent d'Eureka ; si une instance ne répond pas, une autre est essayée. Le jeton Keycloak de
+l'utilisateur est vérifié (signature, `iss`, expiration), puis propagé. Un message en échec part dans la file `.dlq`.
+
+## Comment les cours sont conseillés
+
+TF-IDF et similarité cosinus sur le titre, la description et la catégorie, plus un bonus si le niveau convient.
+Le calcul est fait dans `app/recommender.py`, sans service d'IA externe. Il n'y a pas de chatbot.

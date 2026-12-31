@@ -1,42 +1,263 @@
+# =====================================================================
+#  LearnHub - marketplace-service (Microservice 5 - Selim Hechmi)
+#  Port 8085 | MySQL db_marketplace | Eureka | RabbitMQ | OpenFeign
+# =====================================================================
 server:
   port: 8085
 
 spring:
   application:
     name: marketplace-service
+
+  # ---------- Keycloak : validation des jetons JWT (resource server OAuth2) ----------
+  # issuer-uri  : valeur attendue du claim iss (adresse publique de Keycloak)
+  # jwk-set-uri : clés publiques de Keycloak (dans Docker : http://keycloak:8080/...)
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/learnhub}
+          jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8180/realms/learnhub/protocol/openid-connect/certs}
+
+  # ---------- Config Server (Backend/config-server, port 8888) ----------
+  # Fournit config-repo/application.yml (commun) puis config-repo/marketplace-service.yml
+  # (paramètres métier : remboursement, devise, part formateur, délai d'expiration...).
+  # "optional:" : si le Config Server est éteint, le service démarre avec les valeurs par défaut du code.
+  config:
+    import: "optional:configserver:${CONFIG_SERVER_URL:http://localhost:8888}"
+
+  # ---------- Base de données dédiée (Database-per-Service) ----------
   datasource:
-    # Par défaut : base H2 en mémoire avec persistance fichier pour démarrage instantané
-    url: jdbc:h2:mem:learnhub_marketplace_db;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
-    driverClassName: org.h2.Driver
-    username: sa
-    password: 
-  h2:
-    console:
-      enabled: true
-      path: /h2-console
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/db_marketplace?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+    username: ${MYSQL_USER:root}
+    password: ${MYSQL_PASSWORD:}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
   jpa:
-    database-platform: org.hibernate.dialect.H2Dialect
     hibernate:
       ddl-auto: update
-    show-sql: true
+    show-sql: false
+    open-in-view: false
     properties:
       hibernate:
         format_sql: true
+        default_batch_fetch_size: 50   # évite le N+1 sur items/payments dans les listes paginées
+        jdbc:
+          time_zone: UTC
 
-# Documentation interactive OpenAPI
+  # ---------- RabbitMQ ----------
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+    listener:
+      simple:
+        # Échec du consommateur : 3 tentatives (2 s, 4 s), puis le message part dans la DLQ (pas de boucle infinie)
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 2s
+          multiplier: 2
+
+  # ---------- SMTP (facture envoyée par le consommateur RabbitMQ) ----------
+  # En local : Mailpit fourni avec Laragon (SMTP 1025, boîte de réception web http://localhost:8025)
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+    properties:
+      mail.smtp.connectiontimeout: 3000
+      mail.smtp.timeout: 5000
+
+  # ---------- OpenFeign + Circuit Breaker ----------
+  cloud:
+    openfeign:
+      circuitbreaker:
+        enabled: true
+      client:
+        config:
+          course-service:
+            connect-timeout: 3000
+            read-timeout: 5000
+            logger-level: basic
+          learning-journey-service:
+            connect-timeout: 3000
+            read-timeout: 5000
+            logger-level: basic
+
+# ---------- Eureka ----------
+eureka:
+  client:
+    service-url:
+      # Les DEUX serveurs Eureka : si l'un tombe, le service reste enregistré chez l'autre
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/,http://127.0.0.1:8762/eureka/}
+    register-with-eureka: true
+    fetch-registry: true
+  instance:
+    prefer-ip-address: true
+    instance-id: ${spring.application.name}:${server.port}
+    lease-renewal-interval-in-seconds: 10
+    lease-expiration-duration-in-seconds: 30
+    # Poids de l'instance pour l'algorithme Weighted de l'API Gateway (start-all.ps1 : 8085 = 3, 8095 = 1)
+    metadata-map:
+      weight: ${INSTANCE_WEIGHT:1}
+
+# ---------- Resilience4j (circuit breaker de l'appel course-service) ----------
+# OpenFeign nomme le circuit d'après la méthode (« CourseClient#getCoursePricing(Long) »),
+# pas d'après le service : on règle donc la configuration par défaut, sinon le délai
+# d'attente resterait à 1 s et le premier appel (plus lent) partirait en 503.
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
+  timelimiter:
+    configs:
+      default:
+        timeout-duration: 5s
+
+# ---------- Paramètres techniques du Marketplace ----------
+# Les paramètres MÉTIER (devise, remboursement, part formateur, délai d'expiration, expéditeur des
+# factures) sont servis par le Config Server : Backend/config-server/.../config-repo/marketplace-service.yml
+marketplace:
+  # false uniquement pour les tests d'intégration (MockMvc avec en-têtes X-User-*)
+  security:
+    enabled: ${MARKETPLACE_SECURITY_ENABLED:true}
+  rabbitmq:
+    exchange: learnhub.marketplace.exchange
+    payment-completed-routing-key: payment.completed
+    payment-completed-queue: journey.payment-completed.queue
+    order-refunded-routing-key: order.refunded
+    # --- Fonctions asynchrones ---
+    order-created-routing-key: order.created
+    order-expired-routing-key: order.expired
+    # préfixe : la file réelle porte le délai (ex. marketplace.order-expiration.delay-120s.queue)
+    order-expiration-delay-queue-prefix: marketplace.order-expiration.delay
+    order-expiration-due-routing-key: order.expiration.due
+    order-expiration-queue: marketplace.order-expiration.queue
+    invoice-issued-routing-key: invoice.issued
+    invoice-mail-queue: marketplace.invoice-mail.queue
+    # Événement de course-service (Nawres) consommé par la liste d'attente
+    course-exchange: learnhub.topic
+    course-published-routing-key: course.published
+    course-published-queue: marketplace.course-published.queue
+  seed-demo-data: true
+
+# ---------- Actuator ----------
+management:
+  endpoints:
+    web:
+      exposure:
+        # refresh : relit la configuration du Config Server sans redémarrer (POST, jeton ADMIN)
+        include: health,info,metrics,env,beans,mappings,loggers,configprops,threaddump,refresh
+  endpoint:
+    health:
+      show-details: always
+  health:
+    mail:
+      enabled: false   # Mailpit éteint ne doit pas rendre le service DOWN (l'e-mail est asynchrone)
+    config:
+      enabled: false   # idem pour le Config Server : il n'est lu qu'au démarrage et au refresh
+  info:
+    env:
+      enabled: true
+    java:
+      enabled: true
+    os:
+      enabled: true
+
+info:
+  app:
+    name: marketplace-service
+    description: Commandes, paiements sandbox et factures
+    owner: Selim Hechmi
+    version: 1.2.0
+
+# ---------- Swagger / OpenAPI ----------
 springdoc:
   api-docs:
     path: /v3/api-docs
   swagger-ui:
     path: /swagger-ui.html
-    tags-sorter: alpha
     operations-sorter: method
+    tags-sorter: alpha
 
-# Configuration d'intégration Spring Cloud & Résilience (prévue pour l'étape 4)
-learnhub:
-  eureka:
-    service-url: http://localhost:8761/eureka/
+---
+# =====================================================================
+#  Profil "standalone" : tester le Marketplace SEUL dans Postman,
+#  sans Eureka, sans course-service (catalogue simulé), sans Config Server.
+#  Lancement : mvn spring-boot:run -Dspring-boot.run.profiles=standalone
+# =====================================================================
+spring:
+  config:
+    activate:
+      on-profile: standalone
+  cloud:
+    config:
+      enabled: false
+    discovery:
+      enabled: false
   rabbitmq:
-    host: localhost
-    port: 5672
-    exchange: learnhub.events.exchange
+    listener:
+      simple:
+        auto-startup: false   # pas de RabbitMQ en standalone : les consommateurs ne démarrent pas
+eureka:
+  client:
+    enabled: false
+
+---
+# =====================================================================
+#  Profil "local" : architecture complète sur n'importe quel PC du groupe.
+#  Client Eureka (2 serveurs) + Actuator, catalogue de cours simulé, base H2 en mémoire :
+#  pas besoin de MySQL, RabbitMQ, Config Server ni course-service.
+#  Lancement : java -jar target/marketplace-service-1.0.0.jar --spring.profiles.active=local
+# =====================================================================
+spring:
+  config:
+    activate:
+      on-profile: local
+  cloud:
+    config:
+      enabled: false
+  rabbitmq:
+    listener:
+      simple:
+        auto-startup: false
+  datasource:
+    url: jdbc:h2:mem:db_marketplace;DB_CLOSE_DELAY=-1
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+management:
+  health:
+    rabbit:
+      enabled: false   # RabbitMQ n'est pas lancé en local : ne pas marquer le service DOWN
+
+---
+# =====================================================================
+#  Profil "integration" : marketplace + course-service (Nawres) via Eureka.
+#  Base MySQL db_marketplace (Laragon / XAMPP), prix lus en vrai sur course-service
+#  avec OpenFeign (lb://course-service) : la charge est répartie entre ses instances.
+#  Configuration métier lue sur le Config Server (port 8888).
+#  Lancement : java -jar target/marketplace-service-1.0.0.jar --spring.profiles.active=integration
+# =====================================================================
+spring:
+  config:
+    activate:
+      on-profile: integration
+management:
+  health:
+    rabbit:
+      enabled: false

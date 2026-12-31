@@ -1,0 +1,54 @@
+# =====================================================================
+#  LearnHub - Config Server (Spring Cloud Config) - port 8888
+#
+#  Mode "native" : les fichiers de configuration sont lus dans un dossier (config-repo),
+#  sans dépôt Git séparé. Par défaut, celui embarqué dans le JAR (classpath:/config-repo/).
+#  Dans Docker, le dossier du projet est monté dans le conteneur (CONFIG_REPO_LOCATION) :
+#  on modifie un fichier, puis POST /actuator/refresh sur le service, sans reconstruire l'image.
+#
+#  Fichiers servis :
+#    config-repo/application.yml          -> commun à tous les services clients
+#    config-repo/marketplace-service.yml  -> marketplace-service
+#    config-repo/api-gateway.yml          -> api-gateway
+#  Vérifier : http://localhost:8888/marketplace-service/default
+# =====================================================================
+server:
+  port: 8888
+
+spring:
+  application:
+    name: config-server
+  profiles:
+    active: native
+  cloud:
+    config:
+      server:
+        native:
+          search-locations: ${CONFIG_REPO_LOCATION:classpath:/config-repo/}
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/,http://127.0.0.1:8762/eureka/}
+  instance:
+    prefer-ip-address: true
+    instance-id: ${spring.application.name}:${server.port}
+    lease-renewal-interval-in-seconds: 10
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,env
+  endpoint:
+    health:
+      show-details: always
+  info:
+    env:
+      enabled: true
+
+info:
+  app:
+    name: config-server
+    description: Configuration centralisée de LearnHub (Spring Cloud Config, mode native)
+    owner: Selim Hechmi

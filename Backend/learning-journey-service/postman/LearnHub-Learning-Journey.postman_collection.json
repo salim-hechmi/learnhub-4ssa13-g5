@@ -1,0 +1,1162 @@
+{
+  "info": {
+    "_postman_id": "33aa460c-3178-408f-b3ce-f14248e1ba01",
+    "name": "LearnHub — Learning Journey (Aziz)",
+    "description": "À lancer en entier avec le Runner, dans l'ordre. Prérequis : docker compose up. Tout passe par la Gateway.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "0. Jetons Keycloak",
+      "item": [
+        {
+          "name": "Jeton etudiant1",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('token_etudiant1', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{keycloakUrl}}/realms/learnhub/protocol/openid-connect/token",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "client_id",
+                  "value": "learnhub-front"
+                },
+                {
+                  "key": "username",
+                  "value": "etudiant1"
+                },
+                {
+                  "key": "password",
+                  "value": "etudiant1"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Jeton etudiant2",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('token_etudiant2', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{keycloakUrl}}/realms/learnhub/protocol/openid-connect/token",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "client_id",
+                  "value": "learnhub-front"
+                },
+                {
+                  "key": "username",
+                  "value": "etudiant2"
+                },
+                {
+                  "key": "password",
+                  "value": "etudiant2"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Jeton formateur",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('token_formateur', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{keycloakUrl}}/realms/learnhub/protocol/openid-connect/token",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "client_id",
+                  "value": "learnhub-front"
+                },
+                {
+                  "key": "username",
+                  "value": "formateur"
+                },
+                {
+                  "key": "password",
+                  "value": "formateur"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Jeton admin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('token_admin', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{keycloakUrl}}/realms/learnhub/protocol/openid-connect/token",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "client_id",
+                  "value": "learnhub-front"
+                },
+                {
+                  "key": "username",
+                  "value": "admin"
+                },
+                {
+                  "key": "password",
+                  "value": "admin"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "1. Préparation : un cours payant et un cours gratuit",
+      "item": [
+        {
+          "name": "Cours Payant (60 TND)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('coursePayant', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_formateur}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/courses",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"title\": \"Cours Payant parcours\", \"description\": \"Démo learning-journey\", \"price\": 60, \"level\": \"BEGINNER\", \"instructorId\": \"instructor-001\"}"
+            }
+          }
+        },
+        {
+          "name": "Chapitre du cours Payant",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('chapterPayant', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_formateur}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/chapters",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"title\": \"Chapitre 1\", \"position\": 1, \"courseId\": {{coursePayant}}}"
+            }
+          }
+        },
+        {
+          "name": "Leçon 1 (10 min)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('lesson1', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_formateur}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/lessons",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"title\": \"Leçon 1\", \"type\": \"VIDEO\", \"durationMin\": 10, \"position\": 1, \"chapterId\": {{chapterPayant}}}"
+            }
+          }
+        },
+        {
+          "name": "Leçon 2 (20 min)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('lesson2', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_formateur}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/lessons",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"title\": \"Leçon 2\", \"type\": \"VIDEO\", \"durationMin\": 20, \"position\": 2, \"chapterId\": {{chapterPayant}}}"
+            }
+          }
+        },
+        {
+          "name": "Leçon 3 (40 min)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('lesson3', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_formateur}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/lessons",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"title\": \"Leçon 3\", \"type\": \"VIDEO\", \"durationMin\": 40, \"position\": 3, \"chapterId\": {{chapterPayant}}}"
+            }
+          }
+        },
+        {
+          "name": "Publier le cours Payant",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_formateur}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/courses/{{coursePayant}}/publish"
+          }
+        },
+        {
+          "name": "Cours Gratuit (0 TND)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('courseGratuit', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_formateur}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/courses",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"title\": \"Cours Gratuit parcours\", \"description\": \"Démo learning-journey\", \"price\": 0, \"level\": \"BEGINNER\", \"instructorId\": \"instructor-001\"}"
+            }
+          }
+        },
+        {
+          "name": "Chapitre du cours Gratuit",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('chapterGratuit', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_formateur}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/chapters",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"title\": \"Chapitre 1\", \"position\": 1, \"courseId\": {{courseGratuit}}}"
+            }
+          }
+        },
+        {
+          "name": "Leçon 4 (15 min)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('lesson4', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_formateur}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/lessons",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"title\": \"Leçon 4\", \"type\": \"VIDEO\", \"durationMin\": 15, \"position\": 4, \"chapterId\": {{chapterGratuit}}}"
+            }
+          }
+        },
+        {
+          "name": "Publier le cours Gratuit",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_formateur}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/courses/{{courseGratuit}}/publish"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Sécurité",
+      "item": [
+        {
+          "name": "Sans jeton -> 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/enrollments/me"
+          }
+        },
+        {
+          "name": "Étudiant : liste complète -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_etudiant1}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/enrollments"
+          }
+        },
+        {
+          "name": "Admin : liste complète -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_admin}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/enrollments"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Synchrones",
+      "item": [
+        {
+          "name": "SYNC 3 · cours payant non acheté -> 402",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 402', () => pm.response.to.have.status(402));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_etudiant1}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/enrollments/courses/{{coursePayant}}"
+          }
+        },
+        {
+          "name": "SYNC 3 · cours gratuit -> 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.test('Nombre de leçons lu chez course-service', () => pm.expect(pm.response.json().totalLessons).to.eql(1));",
+                  "pm.collectionVariables.set('enrollGratuit', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_etudiant1}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/enrollments/courses/{{courseGratuit}}"
+          }
+        },
+        {
+          "name": "SYNC 3 · déjà inscrit -> 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 409', () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_etudiant1}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/enrollments/courses/{{courseGratuit}}"
+          }
+        },
+        {
+          "name": "Un autre étudiant ne voit pas cette inscription -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_etudiant2}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/enrollments/{{enrollGratuit}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. ASYNC 1 : paiement -> inscription automatique",
+      "item": [
+        {
+          "name": "Commander le cours payant",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('order', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_etudiant1}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/orders",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"courseIds\": [{{coursePayant}}]}"
+            }
+          }
+        },
+        {
+          "name": "Payer (publie payment.completed)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "// Laisse le temps au consommateur RabbitMQ de traiter le message",
+                  "setTimeout(() => {}, 4000);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_etudiant1}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/payments/checkout",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"orderId\": {{order}}, \"method\": \"STRIPE\", \"cardNumber\": \"4242424242424242\"}"
+            }
+          }
+        },
+        {
+          "name": "Le cours est apparu dans le parcours",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const e = pm.response.json().find(x => x.courseId == pm.collectionVariables.get('coursePayant'));",
+                  "pm.test('Inscrit automatiquement, 3 leçons', () => { pm.expect(e).to.exist; pm.expect(e.totalLessons).to.eql(3); });",
+                  "if (e) pm.collectionVariables.set('enrollPayant', e.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_etudiant1}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/enrollments/me"
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Séance, suivi, synchronisation",
+      "item": [
+        {
+          "name": "SYNC 2 · séance de 35 minutes",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const s = pm.response.json();",
+                  "pm.test('Leçons 1 et 2 (30 min), la 3e est trop longue', () => { pm.expect(s.lessons.length).to.eql(2); pm.expect(s.plannedMinutes).to.eql(30); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_etudiant1}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/enrollments/{{enrollPayant}}/study-session?minutes=35"
+          }
+        },
+        {
+          "name": "Valider la leçon 1",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('33 %', () => pm.expect(pm.response.json().progressPercent).to.eql(33));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_etudiant1}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/enrollments/{{enrollPayant}}/lessons/{{lesson1}}/complete"
+          }
+        },
+        {
+          "name": "Valider deux fois -> 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 409', () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_etudiant1}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/enrollments/{{enrollPayant}}/lessons/{{lesson1}}/complete"
+          }
+        },
+        {
+          "name": "SYNC 4 · risque d'abandon et rythme conseillé",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const i = pm.response.json().find(x => x.enrollmentId == pm.collectionVariables.get('enrollPayant'));",
+                  "pm.test('60 min restantes, remboursable', () => { pm.expect(i.remainingMinutes).to.eql(60); pm.expect(i.refundDaysLeft).to.be.above(0); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_etudiant1}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/enrollments/me/insights"
+          }
+        },
+        {
+          "name": "Le formateur ajoute une leçon",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_formateur}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/lessons",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"title\": \"Leçon ajoutée\", \"type\": \"VIDEO\", \"durationMin\": 10, \"position\": 4, \"chapterId\": {{chapterPayant}}}"
+            }
+          }
+        },
+        {
+          "name": "SYNC 1 · synchroniser le programme",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const s = pm.response.json();",
+                  "pm.test('3 -> 4 leçons, 33 % -> 25 %', () => { pm.expect(s.lessonsAfter).to.eql(4); pm.expect(s.progressAfter).to.eql(25); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_etudiant1}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/enrollments/{{enrollPayant}}/sync-curriculum"
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. ASYNC 3 : cours terminé -> bilan",
+      "item": [
+        {
+          "name": "Terminer le cours gratuit",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('COMPLETED', () => pm.expect(pm.response.json().status).to.eql('COMPLETED'));",
+                  "// Laisse le temps au consommateur RabbitMQ de traiter le message",
+                  "setTimeout(() => {}, 4000);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_etudiant1}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/enrollments/{{enrollGratuit}}/lessons/{{lesson4}}/complete"
+          }
+        },
+        {
+          "name": "Bilan calculé en arrière-plan",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('15 minutes d\\'étude', () => pm.expect(pm.response.json().totalStudyMinutes).to.eql(15));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_etudiant1}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/enrollments/{{enrollGratuit}}/completion-report"
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. ASYNC 2 : remboursement -> accès suspendu",
+      "item": [
+        {
+          "name": "Demander le remboursement (publie order.refunded)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Remboursement accepté', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "// Laisse le temps au consommateur RabbitMQ de traiter le message",
+                  "setTimeout(() => {}, 4000);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_etudiant1}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/orders/{{order}}/refund-request"
+          }
+        },
+        {
+          "name": "L'inscription est suspendue",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('PAUSED, motif ORDER_REFUNDED', () => { pm.expect(pm.response.json().status).to.eql('PAUSED'); pm.expect(pm.response.json().suspensionReason).to.eql('ORDER_REFUNDED'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_etudiant1}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/enrollments/{{enrollPayant}}"
+          }
+        },
+        {
+          "name": "Valider une leçon -> 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 409', () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_etudiant1}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/enrollments/{{enrollPayant}}/lessons/{{lesson2}}/complete"
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "gatewayUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "keycloakUrl",
+      "value": "http://localhost:8180"
+    }
+  ]
+}
