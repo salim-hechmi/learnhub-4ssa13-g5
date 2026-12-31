@@ -49,6 +49,8 @@ interface Probe { service: string; owner: string; url: string; algo: string; sta
         <h3>Catalogue</h3><span class="mk-muted">course-service : cours publiés, création, publication, achat et liste d'attente.</span></a>
       <a class="mk-panel lh-card" routerLink="/parcours" style="text-decoration:none;color:inherit">
         <h3>Mon parcours</h3><span class="mk-muted">learning-journey-service : inscriptions et progression leçon par leçon.</span></a>
+      <a class="mk-panel lh-card" routerLink="/seances-live" style="text-decoration:none;color:inherit">
+        <h3>Séances live</h3><span class="mk-muted">live-session-service : cours en direct, inscriptions limitées aux places disponibles et rendez-vous de mentorat.</span></a>
       <a class="mk-panel lh-card" routerLink="/services" style="text-decoration:none;color:inherit">
         <h3>Inter-services</h3><span class="mk-muted">marketplace ↔ course ↔ learning-journey (Feign) et RabbitMQ : bibliothèque, garde-prix, remboursement, liste d'attente, rapport formateur.</span></a>
       <a class="mk-panel lh-card" routerLink="/marketplace" style="text-decoration:none;color:inherit">
@@ -61,7 +63,8 @@ export class HomeComponent implements OnInit {
   readonly probes = signal<Probe[]>([
     { service: 'course-service', owner: 'Nawres Soua · catalogue', url: '/api/courses?size=1', algo: 'Random', state: 'wait' },
     { service: 'learning-journey-service', owner: 'Mohamed Aziz Ben Mami · parcours', url: '/api/enrollments/me', algo: 'Round Robin', state: 'wait' },
-    { service: 'marketplace-service', owner: 'Selim Hechmi · commandes, paiements, factures', url: '/api/orders/my', algo: 'Weighted 3:1', state: 'wait' }
+    { service: 'marketplace-service', owner: 'Selim Hechmi · commandes, paiements, factures', url: '/api/orders/my', algo: 'Weighted 3:1', state: 'wait' },
+    { service: 'live-session-service', owner: 'Adam Nsiri · séances live et mentorat', url: '/api/live-sessions', algo: 'Round Robin', state: 'wait' }
   ]);
 
   ngOnInit(): void { this.probeAll(); }
