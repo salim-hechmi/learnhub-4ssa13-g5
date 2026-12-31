@@ -1,0 +1,8 @@
+services:
+  community-service:
+    environment:
+      EUREKA_URL: http://${SELIM_EUREKA_HOST:-192.168.0.33}:8761/eureka/
+      EUREKA_INSTANCE_IP_ADDRESS: ${WINDOWS_WIFI_IP:-172.14.8.211}
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
+      EUREKA_INSTANCE_NON_SECURE_PORT: "8086"
+      EUREKA_INSTANCE_NON_SECURE_PORT_ENABLED: "true"

@@ -1,9 +1,35 @@
 server:
-  port: 8086
+  port: 8085
 
 spring:
   application:
-    name: community-feedback-service
+    name: community-service
+  cloud:
+    inetutils:
+      ignored-interfaces:
+        - "Ethernet.*"
+        - "VMware.*"
+        - "VirtualBox.*"
+        - "vEthernet.*"
+    openfeign:
+      circuitbreaker:
+        enabled: true
+        alphanumeric-ids:
+          enabled: true
+      client:
+        config:
+          default:
+            connectTimeout: 2000
+            readTimeout: 5000
+            loggerLevel: basic
+          user-service:
+            readTimeout: 3000
+          course-service:
+            readTimeout: 3000
+    loadbalancer:
+      configurations: health-check
+      cache:
+        ttl: 20s
   datasource:
     url: ${DB_URL:jdbc:mysql://localhost:3306/learnhub_community_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&createDatabaseIfNotExist=true}
     username: ${DB_USER:root}
@@ -16,16 +42,93 @@ spring:
       hibernate:
         jdbc:
           time_zone: UTC
+  # Communication AMQP asynchrone avec RabbitMQ (Atelier RabbitMQ)
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+    connection-timeout: 3000
+    listener:
+      simple:
+        auto-startup: ${RABBITMQ_AUTO_STARTUP:true}
+        missing-queues-fatal: false
+  # Sécurité OAuth2 / OIDC Resource Server avec Keycloak (port 8180)
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/LearnHub_Realm}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8180/realms/LearnHub_Realm/protocol/openid-connect/certs}
+
+security:
+  enabled: ${SECURITY_ENABLED:true}
+  keycloak:
+    client-id: ${KEYCLOAK_CLIENT_ID:community-service}
 
 eureka:
+  instance:
+    prefer-ip-address: true
+    lease-renewal-interval-in-seconds: 10
+    lease-expiration-duration-in-seconds: 30
   client:
     service-url:
       defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
     register-with-eureka: true
     fetch-registry: true
 
+# Clients distants (noms logiques résolus via Eureka + Spring Cloud LoadBalancer)
+clients:
+  user:
+    name: ${USER_SERVICE_NAME:user-service}
+  course:
+    name: ${COURSE_SERVICE_NAME:course-service}
+
+# Stratégie de load balancing côté client (round-robin par défaut, random pour user-service)
+loadbalancer:
+  user:
+    strategy: ${USER_LB_STRATEGY:random}
+
+# Resilience4j : protection des appels synchrones OpenFeign (Circuit Breaker + TimeLimiter)
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
+        register-health-indicator: true
+    instances:
+      UserClientverifyEnrollmentStringString:
+        base-config: default
+      CourseCatalogClientgetCourseString:
+        base-config: default
+  timelimiter:
+    configs:
+      default:
+        timeout-duration: 5s # Défaut Resilience4j = 1s : relevé à 5s comme recommandé dans le cours
+
+# OpenAPI / Swagger UI (Atelier n°6 - Partie 4)
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+# Logs OpenFeign & LoadBalancer pour observation en soutenance
+logging:
+  level:
+    com.learnhub.community.client: DEBUG
+
 management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics,circuitbreakers,circuitbreakerevents
+  health:
+    circuitbreakers:
+      enabled: true
+    rabbit:
+      enabled: false # évite un statut global DOWN si le broker RabbitMQ n'est pas encore démarré

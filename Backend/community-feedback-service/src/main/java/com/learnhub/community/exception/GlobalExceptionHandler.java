@@ -1,5 +1,6 @@
 package com.learnhub.community.exception;
 
+import feign.FeignException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -17,6 +18,22 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(NotFoundException.class)
     public ResponseEntity<Map<String, Object>> notFound(NotFoundException e) {
         return body(HttpStatus.NOT_FOUND, e.getMessage());
+    }
+
+    @ExceptionHandler(ExternalServiceException.class)
+    public ResponseEntity<Map<String, Object>> externalServiceError(ExternalServiceException e) {
+        return body(HttpStatus.BAD_GATEWAY, e.getMessage());
+    }
+
+    @ExceptionHandler(FeignException.ServiceUnavailable.class)
+    public ResponseEntity<Map<String, Object>> serviceUnavailable(FeignException.ServiceUnavailable e) {
+        return body(HttpStatus.SERVICE_UNAVAILABLE, "Microservice distant indisponible : " + e.getMessage());
+    }
+
+    @ExceptionHandler(FeignException.class)
+    public ResponseEntity<Map<String, Object>> feignError(FeignException e) {
+        HttpStatus status = e.status() == 404 ? HttpStatus.NOT_FOUND : HttpStatus.BAD_GATEWAY;
+        return body(status, "Erreur lors de l'appel inter-service OpenFeign : " + e.getMessage());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

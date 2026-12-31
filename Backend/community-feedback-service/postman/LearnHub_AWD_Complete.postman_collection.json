@@ -1,0 +1,240 @@
+{
+  "info": {
+    "name": "LearnHub AWD - Gateway, Eureka, OpenFeign & RabbitMQ",
+    "description": "Collection complète pour tester l'API Gateway (8085), la communication synchrone (OpenFeign + LoadBalancer + CircuitBreaker) et la communication asynchrone (RabbitMQ).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "gatewayUrl", "value": "http://localhost:8085" },
+    { "key": "communityUrl", "value": "http://localhost:8086" },
+    { "key": "keycloakUrl", "value": "http://localhost:8080/realms/LearnHub_Realm/protocol/openid-connect/token" },
+    { "key": "accessToken", "value": "" }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      { "key": "token", "value": "{{accessToken}}", "type": "string" }
+    ]
+  },
+  "item": [
+    {
+      "name": "0 - Sécurité Keycloak (Chapitre 8 : OAuth2 / JWT)",
+      "item": [
+        {
+          "name": "1. Sans token -> 401 Unauthorized",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "url": "{{gatewayUrl}}/api/reviews"
+          }
+        },
+        {
+          "name": "2. Token ADMIN (ahmed / ahmed — Password Grant)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.access_token) { pm.collectionVariables.set('accessToken', json.access_token); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/x-www-form-urlencoded" }],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "grant_type", "value": "password" },
+                { "key": "client_id", "value": "community-service" },
+                { "key": "client_secret", "value": "community-secret" },
+                { "key": "username", "value": "ahmed" },
+                { "key": "password", "value": "ahmed" },
+                { "key": "scope", "value": "openid" }
+              ]
+            },
+            "url": "{{keycloakUrl}}"
+          }
+        },
+        {
+          "name": "3. Token USER (amine / amine — Password Grant)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.access_token) { pm.collectionVariables.set('accessToken', json.access_token); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/x-www-form-urlencoded" }],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "grant_type", "value": "password" },
+                { "key": "client_id", "value": "community-service" },
+                { "key": "client_secret", "value": "community-secret" },
+                { "key": "username", "value": "amine" },
+                { "key": "password", "value": "amine" },
+                { "key": "scope", "value": "openid" }
+              ]
+            },
+            "url": "{{keycloakUrl}}"
+          }
+        },
+        {
+          "name": "4. Token Gateway (Client Credentials)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.access_token) { pm.collectionVariables.set('accessToken', json.access_token); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/x-www-form-urlencoded" }],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "grant_type", "value": "client_credentials" },
+                { "key": "client_id", "value": "api-gateway" },
+                { "key": "client_secret", "value": "gateway-secret" }
+              ]
+            },
+            "url": "{{keycloakUrl}}"
+          }
+        },
+        {
+          "name": "5. Modérer un avis (ADMIN=200, USER=403)",
+          "request": {
+            "method": "PATCH",
+            "url": "{{gatewayUrl}}/api/reviews/rev_3/moderate?status=APPROVED"
+          }
+        }
+      ]
+    },
+    {
+      "name": "1 - API Gateway & Découverte (Atelier n°6)",
+      "item": [
+        {
+          "name": "Gateway Info",
+          "request": { "method": "GET", "url": "{{gatewayUrl}}/gateway-info" }
+        },
+        {
+          "name": "Avis via Gateway",
+          "request": { "method": "GET", "url": "{{gatewayUrl}}/api/reviews" }
+        },
+        {
+          "name": "Avis par cours via Gateway",
+          "request": { "method": "GET", "url": "{{gatewayUrl}}/api/courses/crs_1/reviews" }
+        },
+        {
+          "name": "Fils de discussion via Gateway",
+          "request": { "method": "GET", "url": "{{gatewayUrl}}/api/threads" }
+        },
+        {
+          "name": "Badges via Gateway",
+          "request": { "method": "GET", "url": "{{gatewayUrl}}/api/badges" }
+        },
+        {
+          "name": "Fallback Circuit Breaker (Community)",
+          "request": { "method": "GET", "url": "{{gatewayUrl}}/fallback/community" }
+        },
+        {
+          "name": "OpenAPI JSON via Gateway",
+          "request": { "method": "GET", "url": "{{gatewayUrl}}/community-service/v3/api-docs" }
+        }
+      ]
+    },
+    {
+      "name": "2 - Communication Synchrone (OpenFeign + Resilience4j)",
+      "item": [
+        {
+          "name": "Statut intégrations AWD",
+          "request": { "method": "GET", "url": "{{gatewayUrl}}/api/integration/status" }
+        },
+        {
+          "name": "OpenFeign - Vérifier inscription (journey-service + CB)",
+          "request": {
+            "method": "GET",
+            "url": "{{gatewayUrl}}/api/integration/verify-enrollment?userId=usr_1&courseId=crs_1"
+          }
+        },
+        {
+          "name": "OpenFeign - Résumé cours (course-service + CB)",
+          "request": {
+            "method": "GET",
+            "url": "{{gatewayUrl}}/api/integration/course/crs_1"
+          }
+        },
+        {
+          "name": "État Circuit Breakers (Actuator)",
+          "request": { "method": "GET", "url": "{{communityUrl}}/actuator/circuitbreakers" }
+        }
+      ]
+    },
+    {
+      "name": "3 - Communication Asynchrone (Atelier RabbitMQ)",
+      "item": [
+        {
+          "name": "Créer un avis (OpenFeign + MySQL + RabbitMQ)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"usr_2\",\n  \"authorName\": \"Mootez SFAIHI\",\n  \"courseId\": \"crs_1\",\n  \"courseTitle\": \"Architecture des Systèmes Distribués\",\n  \"rating\": 5,\n  \"comment\": \"Atelier RabbitMQ & OpenFeign parfait !\"\n}"
+            },
+            "url": "{{gatewayUrl}}/api/reviews"
+          }
+        },
+        {
+          "name": "Publier message simple (communityQueue)",
+          "request": {
+            "method": "POST",
+            "url": "{{communityUrl}}/api/integration/rabbit/publish?message=Nouvelle%20offre%20disponible%20:%20Developpeur%20Java&queue=communityQueue"
+          }
+        },
+        {
+          "name": "Publier message atelier ESPRIT (jobQueue)",
+          "request": {
+            "method": "POST",
+            "url": "{{communityUrl}}/api/integration/rabbit/publish?message=Nouvelle%20offre%20disponible%20:%20Spring%20Boot%20Developer&queue=jobQueue"
+          }
+        },
+        {
+          "name": "Simuler CertificateIssued (attribution auto badge)",
+          "request": {
+            "method": "POST",
+            "url": "{{communityUrl}}/api/integration/rabbit/certificate-issued?userId=usr_2&badgeCode=AWD_ARCHITECT"
+          }
+        },
+        {
+          "name": "Voir notifications consommées (@RabbitListener)",
+          "request": { "method": "GET", "url": "{{communityUrl}}/api/integration/notifications" }
+        },
+        {
+          "name": "Vérifier badges de usr_2",
+          "request": { "method": "GET", "url": "{{communityUrl}}/api/user-badges/user/usr_2" }
+        }
+      ]
+    }
+  ]
+}

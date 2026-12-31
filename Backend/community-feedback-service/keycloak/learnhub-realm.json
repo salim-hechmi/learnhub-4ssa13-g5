@@ -1,0 +1,111 @@
+{
+  "realm": "LearnHub_Realm",
+  "enabled": true,
+  "sslRequired": "none",
+  "roles": {
+    "client": {
+      "community-service": [
+        {
+          "name": "admin",
+          "description": "Administrateur LearnHub (modération, suppression, gestion des badges)"
+        },
+        {
+          "name": "user",
+          "description": "Utilisateur LearnHub (lecture, création d'avis et fils de discussion)"
+        }
+      ],
+      "api-gateway": [
+        {
+          "name": "gateway",
+          "description": "Rôle de service pour l'API Gateway"
+        }
+      ]
+    }
+  },
+  "clients": [
+    {
+      "clientId": "community-service",
+      "name": "LearnHub Community & Feedback Service",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "community-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": true,
+      "redirectUris": ["http://localhost:8086/*", "http://localhost:8085/*"],
+      "webOrigins": ["*"]
+    },
+    {
+      "clientId": "api-gateway",
+      "name": "LearnHub API Gateway",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "gateway-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": true,
+      "rootUrl": "http://localhost:8085",
+      "baseUrl": "http://localhost:8085",
+      "adminUrl": "http://localhost:8085",
+      "redirectUris": ["http://localhost:8085/*"],
+      "webOrigins": ["*"]
+    },
+    {
+      "clientId": "learnhub-front-office",
+      "name": "LearnHub Front Office",
+      "enabled": true,
+      "publicClient": true,
+      "protocol": "openid-connect",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["http://localhost:4200/*"],
+      "webOrigins": ["http://localhost:4200"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:4200/*"
+      }
+    }
+  ],
+  "users": [
+    {
+      "username": "ahmed",
+      "email": "ahmed@learnhub.tn",
+      "emailVerified": true,
+      "firstName": "Ahmed",
+      "lastName": "Ben Ahmed",
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "ahmed",
+          "temporary": false
+        }
+      ],
+      "clientRoles": {
+        "community-service": ["admin", "user"]
+      }
+    },
+    {
+      "username": "amine",
+      "email": "amine@learnhub.tn",
+      "emailVerified": true,
+      "firstName": "Amine",
+      "lastName": "User",
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "amine",
+          "temporary": false
+        }
+      ],
+      "clientRoles": {
+        "community-service": ["user"]
+      }
+    }
+  ]
+}

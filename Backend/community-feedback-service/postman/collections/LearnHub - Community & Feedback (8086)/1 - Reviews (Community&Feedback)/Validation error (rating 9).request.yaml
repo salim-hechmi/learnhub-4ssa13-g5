@@ -1,0 +1,24 @@
+$kind: http-request
+method: POST
+url: '{{baseUrl}}/api/reviews'
+order: 7000
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "userId": "usr_9",
+      "authorName": "Test Postman",
+      "courseId": "crs_1",
+      "courseTitle": "Architecture des Systèmes Distribués",
+      "rating": 9,
+      "comment": "Avis créé depuis Postman",
+      "moderationStatus": "PENDING"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status 400', () => pm.response.to.have.status(400));

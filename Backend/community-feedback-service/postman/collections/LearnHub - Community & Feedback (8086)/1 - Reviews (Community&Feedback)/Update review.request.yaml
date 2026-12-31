@@ -1,0 +1,25 @@
+$kind: http-request
+method: PUT
+url: '{{baseUrl}}/api/reviews/{{reviewId}}'
+order: 5000
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "userId": "usr_9",
+      "authorName": "Test Postman",
+      "courseId": "crs_1",
+      "courseTitle": "Architecture des Systèmes Distribués",
+      "rating": 5,
+      "comment": "Avis modifié",
+      "moderationStatus": "PENDING"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status 200', () => pm.response.to.have.status(200));
+      pm.test('rating = 5', () => pm.expect(pm.response.json().rating).to.eql(5));

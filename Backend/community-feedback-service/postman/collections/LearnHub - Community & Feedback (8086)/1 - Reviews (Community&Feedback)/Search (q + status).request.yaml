@@ -1,0 +1,14 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/api/reviews/search?q=postman&status=PENDING'
+order: 4000
+queryParams:
+  - key: q
+    value: postman
+  - key: status
+    value: PENDING
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status 200', () => pm.response.to.have.status(200));

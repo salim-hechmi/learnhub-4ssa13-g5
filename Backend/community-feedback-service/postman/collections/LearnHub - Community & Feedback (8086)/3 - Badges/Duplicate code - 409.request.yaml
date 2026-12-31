@@ -1,0 +1,23 @@
+$kind: http-request
+name: 'Duplicate code -> 409'
+method: POST
+url: '{{baseUrl}}/api/badges'
+order: 2000
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "code": "POSTMAN_TESTER",
+      "name": "Postman Tester",
+      "description": "Badge de test",
+      "icon": "🧪",
+      "triggerEvent": "MANUAL"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status 409', () => pm.response.to.have.status(409));

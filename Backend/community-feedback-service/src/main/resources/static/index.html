@@ -54,7 +54,9 @@
 
 <div class="card" style="padding:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
   <span class="mut">URL de l'API :</span>
-  <input id="base" value="" placeholder="même origine" style="max-width:300px">
+  <input id="base" value="" placeholder="même origine (ex: http://localhost:8080)" style="max-width:260px">
+  <span class="mut">Token JWT (Keycloak) :</span>
+  <input id="jwt" type="password" value="" placeholder="Bearer token (requis si SECURITY_ENABLED=true)" style="max-width:320px">
   <button class="btn" onclick="init()">Connecter</button>
 </div>
 
@@ -62,7 +64,7 @@
 
 <div class="card">
   <div style="margin-bottom:14px">
-    <span class="pill">:8086</span><span class="pill g">MySQL (learnhub_community_db)</span>
+    <span class="pill">:8085</span><span class="pill g">MySQL (learnhub_community_db)</span>
     <h2 id="title"></h2><div class="mut" id="subtitle"></div>
   </div>
   <div class="bar">
@@ -87,7 +89,7 @@ const date = d => d ? new Date(d).toLocaleString('fr-FR') : '';
 // Configuration des 4 ressources : un seul moteur CRUD pour tout.
 const RES = {
   reviews: { label:'Avis', tab:'Avis', path:'/api/reviews', title:'Avis (CourseReview)', sub:'Contrôleur : CommunityFeedbackController • collection course_reviews',
-    cols:[['id','ID',v=>`<span class="mono">#${v}</span>`],['authorName','Auteur'],['courseTitle','Cours noté'],['rating','Étoiles',stars],['comment','Commentaire'],['moderationStatus','Modération',st]],
+    cols:[['id','ID',v=>`<span class="mono">#${v}</span>`],['authorName','Auteur'],['courseTitle','Cours noté'],['rating','Étoiles',stars],['comment','Commentaire'],['verifiedEnrollment','Inscription',v=>v?'<span class="st APPROVED">VÉRIFIÉE</span>':'<span class="st PENDING">NON VÉRIFIÉE</span>'],['moderationStatus','Modération',st]],
     fields:[['userId','User ID'],['authorName','Auteur'],['courseId','Course ID'],['courseTitle','Cours'],['rating','Note (1-5)','number'],['comment','Commentaire','textarea'],['moderationStatus','Modération','select',['PENDING','APPROVED','REJECTED']]],
     defaults:{rating:5,moderationStatus:'PENDING'},
     extra:(r)=>`<button class="sm ok" onclick="moderate('${r.id}','APPROVED')">✔</button><button class="sm del" onclick="moderate('${r.id}','REJECTED')">✖</button>` },
@@ -110,11 +112,12 @@ const badgeName = id => { const b = badges.find(x=>x.id===id); return b ? `${b.i
 function toast(m,ok=true){const t=$('toast');t.textContent=m;t.style.borderColor=ok?'#10b981':'#ef4444';t.style.display='block';setTimeout(()=>t.style.display='none',2600);}
 
 async function call(method, path, body){
-  const options={method};
-  if(body!==undefined){
-    options.headers={'Content-Type':'application/json'};
-    options.body=JSON.stringify(body);
-  }
+  const headers={};
+  const token=$('jwt')?$('jwt').value.trim():'';
+  if(token) headers['Authorization']=token.startsWith('Bearer ')?token:'Bearer '+token;
+  if(body!==undefined) headers['Content-Type']='application/json';
+  const options={method,headers};
+  if(body!==undefined) options.body=JSON.stringify(body);
   const r=await fetch(api()+path,options);
   const text=r.status===204?'':await r.text();
   let result=null;

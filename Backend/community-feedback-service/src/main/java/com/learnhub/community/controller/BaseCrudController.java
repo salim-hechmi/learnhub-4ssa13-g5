@@ -4,6 +4,7 @@ import com.learnhub.community.exception.NotFoundException;
 import jakarta.validation.Valid;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -39,7 +40,8 @@ public abstract class BaseCrudController<T> {
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void delete(@PathVariable String id) {
+    @PreAuthorize("hasRole('ADMIN')")
+    public void delete(@PathVariable("id") String id) {
         if (!repo().existsById(id)) throw new NotFoundException(label() + " introuvable : " + id);
         repo().deleteById(id);
     }

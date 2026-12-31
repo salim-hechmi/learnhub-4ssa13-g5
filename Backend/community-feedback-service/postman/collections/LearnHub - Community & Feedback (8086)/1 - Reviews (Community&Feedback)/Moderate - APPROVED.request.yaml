@@ -1,0 +1,14 @@
+$kind: http-request
+name: 'Moderate -> APPROVED'
+method: PATCH
+url: '{{baseUrl}}/api/reviews/{{reviewId}}/moderate?status=APPROVED'
+order: 6000
+queryParams:
+  - key: status
+    value: APPROVED
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status 200', () => pm.response.to.have.status(200));
+      pm.test('approved', () => pm.expect(pm.response.json().moderationStatus).to.eql('APPROVED'));

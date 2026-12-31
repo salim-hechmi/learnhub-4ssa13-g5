@@ -1,0 +1,21 @@
+$kind: http-request
+method: POST
+url: '{{baseUrl}}/api/threads/{{threadId}}/replies'
+order: 2000
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "authorId": "usr_1",
+      "authorName": "Nawres Soua",
+      "content": "Réponse de test"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status 201', () => pm.response.to.have.status(201));
+      pm.test('1 reply', () => pm.expect(pm.response.json().replies.length).to.eql(1));

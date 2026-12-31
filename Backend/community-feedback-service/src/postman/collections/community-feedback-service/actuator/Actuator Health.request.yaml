@@ -1,7 +1,7 @@
 $kind: http-request
 name: Actuator Health
 method: GET
-url: '{{base_url}}/actuator/health'
+url: 'http://localhost:8086/actuator/health'
 order: 1000
 scripts:
   - type: afterResponse

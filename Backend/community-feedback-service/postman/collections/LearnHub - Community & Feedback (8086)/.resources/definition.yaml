@@ -1,0 +1,13 @@
+$kind: collection
+name: 'LearnHub - Community & Feedback (:8086)'
+variables:
+  - key: baseUrl
+    value: 'http://localhost:8086'
+  - key: reviewId
+    value: ''
+  - key: threadId
+    value: ''
+  - key: badgeId
+    value: ''
+  - key: userBadgeId
+    value: ''

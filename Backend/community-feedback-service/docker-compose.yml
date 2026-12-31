@@ -1,41 +1,153 @@
 services:
   mysql:
-    image: mysql:8.0
+    image: mysql:8.0-bookworm
     container_name: learnhub-community-mysql
     command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
-    ports: ["3306:3306"]
+    ports: ["3307:3306"]
     environment:
       MYSQL_ROOT_PASSWORD: root
       MYSQL_DATABASE: learnhub_community_db
     volumes:
       - mysql_data:/var/lib/mysql
-      - ./mysql-init:/docker-entrypoint-initdb.d:ro   # exécuté au 1er démarrage
+      - ./mysql-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      # -h 127.0.0.1 (TCP) : le serveur temporaire d'initialisation n'écoute pas en TCP
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot"]
       interval: 10s
       timeout: 5s
       retries: 10
 
-  phpmyadmin:             # interface web de la BD -> http://localhost:8089
-    image: phpmyadmin:5
-    container_name: learnhub-community-pma
-    ports: ["8089:80"]
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: learnhub-rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
     environment:
-      PMA_HOST: mysql
-      PMA_USER: root
-      PMA_PASSWORD: root
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    container_name: learnhub-keycloak
+    command: start-dev --import-realm --health-enabled=true
+    ports:
+      - "8180:8080"
+    environment:
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin
+      KC_HOSTNAME: http://localhost:8180
+      KC_HOSTNAME_STRICT: "false"
+    volumes:
+      - ./keycloak/learnhub-realm.json:/opt/keycloak/data/import/LearnHub_Realm-realm.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 25s
+
+  eureka-server:
+    build:
+      context: ../community-feedback-platform
+      dockerfile: eureka-server/Dockerfile
+    container_name: learnhub-eureka-server
+    ports: ["8761:8761"]
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8761/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  user-service:
+    build:
+      context: ../community-feedback-platform
+      dockerfile: user-service/Dockerfile
+    container_name: learnhub-user-service
+    ports: ["8081:8081"]
+    environment:
+      EUREKA_URL: http://eureka-server:8761/eureka/
     depends_on:
-      mysql: { condition: service_healthy }
+      eureka-server: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8081/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 25s
 
   community-service:
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile
     container_name: learnhub-community-service
-    ports: ["8086:8086"]
+    ports: ["8086:8085"]
     environment:
       DB_URL: jdbc:mysql://mysql:3306/learnhub_community_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
       DB_USER: root
       DB_PASSWORD: root
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: guest
+      RABBITMQ_PASSWORD: guest
+      EUREKA_URL: http://eureka-server:8761/eureka/
+      USER_SERVICE_URL: http://user-service:8081
+      USER_LB_STRATEGY: ${USER_LB_STRATEGY:-random}
+      SECURITY_ENABLED: ${SECURITY_ENABLED:-true}
+      # issuer-uri aligné sur l'URL publique du jeton (localhost:8180), jwk-set-uri via nom de conteneur Docker
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8180/realms/LearnHub_Realm}
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/LearnHub_Realm/protocol/openid-connect/certs
+    depends_on:
+      mysql: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
+      eureka-server: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8085/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+  api-gateway:
+    build:
+      context: ../api-gateway
+      dockerfile: Dockerfile
+    container_name: learnhub-api-gateway
+    ports: ["8082:8080"]
+    environment:
+      EUREKA_URL: http://eureka-server:8761/eureka/
+      GATEWAY_USER_URI: http://user-service:8081
+      GATEWAY_COMMUNITY_URI: lb://community-service
+      COMMUNITY_LB_STRATEGY: ${COMMUNITY_LB_STRATEGY:-round-robin}
+      SECURITY_ENABLED: ${SECURITY_ENABLED:-true}
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8180/realms/LearnHub_Realm}
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/LearnHub_Realm/protocol/openid-connect/certs
+    depends_on:
+      eureka-server: { condition: service_healthy }
+      user-service: { condition: service_healthy }
+      community-service: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+  phpmyadmin:
+    image: phpmyadmin:5
+    container_name: learnhub-community-pma
+    ports: ["8091:80"]
+    environment:
+      PMA_HOST: mysql
+      PMA_USER: root
+      PMA_PASSWORD: root
     depends_on:
       mysql: { condition: service_healthy }
 

@@ -1,0 +1,10 @@
+$kind: http-request
+name: 'Cleanup: delete badge'
+method: DELETE
+url: '{{baseUrl}}/api/badges/{{badgeId}}'
+order: 5000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status 204', () => pm.response.to.have.status(204));

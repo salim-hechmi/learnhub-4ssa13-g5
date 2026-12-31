@@ -1,0 +1,10 @@
+$kind: http-request
+name: 'Get deleted -> 404'
+method: GET
+url: '{{baseUrl}}/api/reviews/{{reviewId}}'
+order: 9000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status 404', () => pm.response.to.have.status(404));

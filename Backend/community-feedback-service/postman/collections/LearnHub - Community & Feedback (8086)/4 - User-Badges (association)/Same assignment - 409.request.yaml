@@ -1,0 +1,21 @@
+$kind: http-request
+name: 'Same assignment -> 409'
+method: POST
+url: '{{baseUrl}}/api/user-badges'
+order: 2000
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "userId": "usr_9",
+      "badgeId": "{{badgeId}}",
+      "source": "MANUAL"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status 409', () => pm.response.to.have.status(409));
